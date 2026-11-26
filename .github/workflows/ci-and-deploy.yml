@@ -1,0 +1,62 @@
+name: CI Check & Deploy to Hugging Face Spaces
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Validate Python Modules & Frontend Assets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile-check all Python files
+        run: |
+          python -m py_compile src/*.py app/*.py
+
+      - name: Verify Frontend & Evaluation Reports exist
+        run: |
+          test -f frontend/index.html
+          test -f frontend/styles.css
+          test -f frontend/app.js
+          test -f reports/results.csv
+
+  deploy-to-huggingface:
+    name: Sync to Hugging Face Docker Space
+    needs: verify
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push to Hugging Face Space (if HF_TOKEN & HF_SPACE_REPO secrets configured)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_REPO: ${{ secrets.HF_SPACE_REPO }}
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE_REPO" ]; then
+            echo "Skipping HF Space sync: Set HF_TOKEN and HF_SPACE_REPO secrets in GitHub Settings to enable auto-deploy."
+            exit 0
+          fi
+          git push --force "https://hf:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_REPO}" main:main

@@ -1,0 +1,14 @@
+.git/
+.github/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+data/raw/*.csv
+data/processed/*.parquet
+data/processed/*.joblib
+data/processed/*.db
+models/*.joblib
+*.log
+.DS_Store

@@ -1,3 +1,12 @@
+---
+title: BookMind AI Hybrid Recommender
+emoji: 📚
+colorFrom: indigo
+colorTo: emerald
+sdk: docker
+app_port: 7860
+---
+
 # 📚 Hybrid Book Recommendation System
 
 > **A runnable, production-grade hybrid recommender combining Collaborative Filtering (CF), Content-Based Filtering (CBF), and User Behaviour Analytics (BEH).**
@@ -213,6 +222,22 @@ python -m streamlit run app/app.py
 ```
 
 Open **`http://127.0.0.1:8000`** for the fullscreen animated Neural Studio SPA, or **`http://localhost:8501`** for the Streamlit dashboard (which embeds the Neural Studio and provides Plotly explainability modules).
+
+---
+
+## ☁️ Live Cloud Deployment (GitHub CI/CD → Hugging Face Spaces)
+
+Because GitHub Pages only hosts static HTML/JS and cannot run Python ML backends (`FastAPI`, `scikit-learn`, `SQLite`), this repository includes:
+- **`Dockerfile`** + **`src/bootstrap.py`**: Automatically downloads Goodbooks-10k, prepares splits, initializes SQLite, trains all models, and serves the FastAPI Backend + Animated Neural Studio UI on port `7860`.
+- **`.github/workflows/ci-and-deploy.yml`**: Runs Python CI checks on every push to `main` and automatically syncs the repo to **Hugging Face Spaces (Free 16 GB RAM)** when secrets are set.
+- **`render.yaml`**: Ready-to-use Docker blueprint for Render.
+
+### 3-Step Live Deployment Setup
+1. Create a free **Docker Space** at [huggingface.co/new-space](https://huggingface.co/new-space) (e.g., `SUBRAT-24/bookmind-recommender`).
+2. In your GitHub repo **Settings → Secrets and variables → Actions**, add two Repository Secrets:
+   - `HF_TOKEN`: Your Hugging Face **Write** access token (`huggingface.co/settings/tokens`).
+   - `HF_SPACE_REPO`: `<your-hf-username>/<your-space-name>` (e.g., `SUBRAT-24/bookmind-recommender`).
+3. Push to `main` (or trigger **Actions → CI Check & Deploy to Hugging Face Spaces → Run workflow**). Your live public URL will build and launch automatically!
 
 ---
 

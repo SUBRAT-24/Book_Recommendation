@@ -1,0 +1,23 @@
+# Core Data Science & ML Dependencies
+pandas==2.3.1
+numpy==2.2.6
+scipy==1.16.1
+scikit-learn==1.7.1
+joblib==1.5.1
+
+# Visualization, API & Web App
+matplotlib==3.10.5
+plotly==6.5.1
+streamlit==1.48.1
+fastapi==0.131.0
+uvicorn==0.41.0
+pydantic==2.12.5
+
+# Utilities
+requests==2.32.3
+
+# Note on Collaborative Filtering Framework:
+# scikit-surprise fails to build on Python 3.13 / Windows without MSVC C++ toolchains.
+# As required by project specifications, the system uses high-performance scipy sparse SVD (svds)
+# and scikit-learn cosine NearestNeighbors as the robust, cross-platform CF engine.
+

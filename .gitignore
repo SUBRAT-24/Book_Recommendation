@@ -1,0 +1,29 @@
+# Python Bytecode & Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+.ipynb_checkpoints/
+
+# Large Datasets & Databases (Reproducible via src/download_data.py & src/prepare_data.py)
+data/raw/*.csv
+data/processed/*.parquet
+data/processed/*.joblib
+data/processed/*.db
+data/processed/*.sqlite
+
+# Large Model Artifacts (Reproducible via phases 2-5; exceeds GitHub 100MB limit)
+models/*.joblib
+models/*.pkl
+
+# IDE & OS Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

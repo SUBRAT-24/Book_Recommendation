@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookMind AI • Hybrid Recommender Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Animated Background Mesh & Interactive Particle Neural Canvas -->
+  <div class="aurora-bg">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <canvas id="neuralCanvas"></canvas>
+
+  <!-- Floating Glass Navbar -->
+  <header class="navbar">
+    <div class="nav-brand" onclick="switchView('home')">
+      <div class="brand-logo">
+        <span class="logo-ring"></span>
+        <span class="logo-core">📚</span>
+      </div>
+      <div>
+        <div class="brand-name">BookMind <span class="brand-accent">AI</span></div>
+        <div class="brand-sub">Hybrid Neural Recommender</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" id="navTabs">
+      <button class="nav-pill active" data-view="home">✨ Studio Home</button>
+      <button class="nav-pill" data-view="mixer">🎛️ Hybrid Mixer</button>
+      <button class="nav-pill" data-view="coldstart">🧬 Taste Studio</button>
+      <button class="nav-pill" data-view="explorer">🔍 Twins Explorer</button>
+      <button class="nav-pill" data-view="telemetry">⚡ Telemetry Lab</button>
+      <button class="nav-pill" data-view="benchmarks">📊 Benchmarks</button>
+    </nav>
+
+    <div class="nav-status">
+      <div class="api-badge" id="apiHealthBadge" title="FastAPI Live Connection">
+        <span class="pulse-dot"></span>
+        <span id="apiHealthText">Connecting API...</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="app-container">
+
+    <!-- ==================== VIEW 1: STUDIO HOME / LANDING ==================== -->
+    <section id="view-home" class="view-section active">
+      <div class="hero-stage">
+        <div class="hero-left">
+          <div class="eyebrow-pill">
+            <span class="spark-dot"></span>
+            MULTI-SIGNAL AI ARCHITECTURE • V2.1 LIVE
+          </div>
+          <h1 class="hero-headline">
+            Discover Your Next
+            <span class="gradient-text">Obsession</span>
+            Through Neural Signals.
+          </h1>
+          <p class="hero-desc">
+            A real-time recommendation engine uniting <strong>50-Factor SVD Matrix Factorization</strong>,
+            <strong>TF-IDF Semantic Taste Centroids</strong>, and <strong>Exponentially Decayed Behavioral Telemetry</strong>.
+          </p>
+
+          <div class="formula-glass">
+            <span class="formula-label">LIVE FUSION EQUATION</span>
+            <div class="formula-math">
+              <span>Score(u, b)</span>
+              <span class="eq">=</span>
+              <span class="sig sig-cf">α · CF</span>
+              <span class="op">+</span>
+              <span class="sig sig-cbf">β · CBF</span>
+              <span class="op">+</span>
+              <span class="sig sig-beh">γ · BEH</span>
+            </div>
+          </div>
+
+          <div class="hero-actions">
+            <button class="btn-primary-glow" onclick="switchView('mixer')">
+              <span>Launch Signal Mixer</span>
+              <span class="btn-arrow">→</span>
+            </button>
+            <button class="btn-glass" onclick="switchView('coldstart')">
+              <span>🧬 Try 3-Book Taste Studio</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Animated Interactive Signal Radar & KPI Cards -->
+        <div class="hero-right">
+          <div class="kpi-grid">
+            <div class="kpi-card tilt-card">
+              <div class="kpi-icon kpi-indigo">📚</div>
+              <div class="kpi-value count-up" data-target="10000">10,000</div>
+              <div class="kpi-label">Catalog Books Indexed</div>
+              <div class="kpi-bar"><div class="kpi-fill" style="width: 100%"></div></div>
+            </div>
+            <div class="kpi-card tilt-card">
+              <div class="kpi-icon kpi-emerald">👥</div>
+              <div class="kpi-value count-up" data-target="53424">53,424</div>
+              <div class="kpi-label">Profiled Goodreads Users</div>
+              <div class="kpi-bar"><div class="kpi-fill emerald" style="width: 88%"></div></div>
+            </div>
+            <div class="kpi-card tilt-card">
+              <div class="kpi-icon kpi-amber">⚡</div>
+              <div class="kpi-value count-up" data-target="4716815">4.71M</div>
+              <div class="kpi-label">Training Ratings Matrix</div>
+              <div class="kpi-bar"><div class="kpi-fill amber" style="width: 94%"></div></div>
+            </div>
+            <div class="kpi-card tilt-card highlight-kpi">
+              <div class="kpi-icon kpi-rose">🏆</div>
+              <div class="kpi-value">0.1700</div>
+              <div class="kpi-label">Test NDCG@10 (+1,282% Gain)</div>
+              <div class="kpi-bar"><div class="kpi-fill gradient" style="width: 96%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Architecture Signal Pillars -->
+      <div class="section-header">
+        <div>
+          <h2>Three Synchronized AI Pillars</h2>
+          <p class="section-sub">Each signal captures an orthogonal dimension of reader intent.</p>
+        </div>
+      </div>
+      <div class="pillars-grid">
+        <div class="pillar-card tilt-card" onclick="switchView('mixer')">
+          <div class="pillar-glow cf-glow"></div>
+          <div class="pillar-badge cf-badge">α = 0.70 • COLLABORATIVE</div>
+          <h3>Truncated SVD & Item-KNN</h3>
+          <p>Compresses 4.7M ratings into a 50-dimensional latent space uncovering hidden peer affinities across genres.</p>
+          <div class="pillar-metric">Test NDCG@10: <strong>0.1661</strong></div>
+        </div>
+        <div class="pillar-card tilt-card" onclick="switchView('coldstart')">
+          <div class="pillar-glow cbf-glow"></div>
+          <div class="pillar-badge cbf-badge">β = 0.20 • CONTENT-BASED</div>
+          <h3>TF-IDF Semantic Profiles</h3>
+          <p>Builds personalized cosine taste vectors over 6,960 features of titles, authors, and community tags—solving Cold-Start.</p>
+          <div class="pillar-metric">Cold-Start Gain: <strong>+313% vs Pop</strong></div>
+        </div>
+        <div class="pillar-card tilt-card" onclick="switchView('telemetry')">
+          <div class="pillar-glow beh-glow"></div>
+          <div class="pillar-badge beh-badge">γ = 0.10 • BEHAVIOUR</div>
+          <h3>Time-Decayed Clickstream</h3>
+          <p>Ingests View, Click, and Wishlist actions with a 30-day exponential half-life into indexed SQLite storage.</p>
+          <div class="pillar-metric">14-Day Velocity: <strong>Live Updates</strong></div>
+        </div>
+      </div>
+
+      <!-- Live Trending Showcase -->
+      <div class="section-header" style="margin-top: 3rem;">
+        <div>
+          <h2>🔥 Live 14-Day Trending Velocity</h2>
+          <p class="section-sub">Click any book to inspect its neural twins, signal breakdown, or emit live clickstream events.</p>
+        </div>
+        <button class="btn-glass-sm" onclick="loadTrending()">↻ Refresh Momentum</button>
+      </div>
+      <div id="homeTrendingGrid" class="books-grid skeleton-grid">
+        <!-- Populated dynamically via /api/trending -->
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: HYBRID MIXER ==================== -->
+    <section id="view-mixer" class="view-section">
+      <div class="mixer-layout">
+        <!-- Left Control Console -->
+        <aside class="mixer-console glass-panel">
+          <div class="console-header">
+            <h3>🎛️ Neural Signal Console</h3>
+            <span class="simulated-pill" title="Clickstream derived from ratings/to_read">⚠️ Simulated Telemetry</span>
+          </div>
+
+          <div class="control-group">
+            <label for="userSelect">Reader Profile</label>
+            <select id="userSelect" class="glass-select"></select>
+            <div id="userStatsMini" class="user-stats-mini">Loading reader telemetry...</div>
+          </div>
+
+          <div class="preset-chips">
+            <button class="chip-btn active" onclick="applyPreset(0.70, 0.20, 0.10, this)">🏆 Tuned Optimal</button>
+            <button class="chip-btn" onclick="applyPreset(1.0, 0.0, 0.0, this)">🤖 Pure CF</button>
+            <button class="chip-btn" onclick="applyPreset(0.0, 1.0, 0.0, this)">📖 Pure Content</button>
+            <button class="chip-btn" onclick="applyPreset(0.20, 0.20, 0.60, this)">⚡ Trending Boost</button>
+          </div>
+
+          <div class="sliders-stack">
+            <div class="slider-item">
+              <div class="slider-top">
+                <span class="dot cf-dot"></span>
+                <span>α · Collaborative (CF)</span>
+                <code id="alphaReadout">0.70</code>
+              </div>
+              <input type="range" id="alphaSlider" min="0" max="1" step="0.05" value="0.70" class="range-cf" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-top">
+                <span class="dot cbf-dot"></span>
+                <span>β · Content Profile (CBF)</span>
+                <code id="betaReadout">0.20</code>
+              </div>
+              <input type="range" id="betaSlider" min="0" max="1" step="0.05" value="0.20" class="range-cbf" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-top">
+                <span class="dot beh-dot"></span>
+                <span>γ · Behaviour Velocity (BEH)</span>
+                <code id="gammaReadout">0.10</code>
+              </div>
+              <input type="range" id="gammaSlider" min="0" max="1" step="0.05" value="0.10" class="range-beh" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-top">
+                <span>Top-K Results</span>
+                <code id="kReadout">10</code>
+              </div>
+              <input type="range" id="kSlider" min="5" max="20" step="1" value="10" class="range-neutral" />
+            </div>
+          </div>
+
+          <!-- Normalized Ratio Bar -->
+          <div class="ratio-visual">
+            <div class="ratio-label">Normalized Active Blend</div>
+            <div class="ratio-track">
+              <div id="ratioCf" class="ratio-seg cf" style="width: 70%"></div>
+              <div id="ratioCbf" class="ratio-seg cbf" style="width: 20%"></div>
+              <div id="ratioBeh" class="ratio-seg beh" style="width: 10%"></div>
+            </div>
+            <div class="ratio-legend">
+              <span id="legCf">CF 70%</span>
+              <span id="legCbf">CBF 20%</span>
+              <span id="legBeh">BEH 10%</span>
+            </div>
+          </div>
+
+          <button class="btn-glass-full" onclick="toggleHistoryModal()">
+            📖 Inspect Reader History & Events
+          </button>
+        </aside>
+
+        <!-- Right Recommendations Grid -->
+        <div class="mixer-stage">
+          <div class="stage-header">
+            <div>
+              <h2 id="mixerTitle">Top-10 Personalized Recommendations</h2>
+              <p class="section-sub" id="mixerSub">Dynamically ranked with real-time min-max normalized multi-signal fusion.</p>
+            </div>
+            <div class="loading-spinner" id="mixerSpinner"></div>
+          </div>
+          <div id="mixerRecsGrid" class="books-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: COLD-START TASTE STUDIO ==================== -->
+    <section id="view-coldstart" class="view-section">
+      <div class="section-header">
+        <div>
+          <h2>🧬 Interactive 3-Book Taste Studio (Cold-Start)</h2>
+          <p class="section-sub">
+            Zero rating history? Collaborative Filtering automatically sets <code>α = 0</code>. Pick 1–5 gateway books below to sculpt your semantic TF-IDF profile in real time.
+          </p>
+        </div>
+        <div class="selected-counter">
+          <span id="gatewaySelectedCount">3</span> / 5 Selected
+        </div>
+      </div>
+
+      <div id="gatewayGrid" class="gateway-grid"></div>
+
+      <div class="coldstart-dna-bar glass-panel" id="coldDnaBar">
+        <div class="dna-left">
+          <span class="dna-badge">TASTE DNA PROFILE</span>
+          <div id="coldSelectedTitles" class="dna-titles">Select books above...</div>
+        </div>
+        <button class="btn-primary-glow" onclick="runColdStart()">
+          ✨ Generate Instant Matches
+        </button>
+      </div>
+
+      <div class="section-header" style="margin-top: 2rem;">
+        <div>
+          <h3>🎯 Instant Cold-Start Recommendations (β=0.65 CBF + γ=0.35 Trending)</h3>
+          <p class="section-sub">Ranked without any historical collaborative matrix vector.</p>
+        </div>
+      </div>
+      <div id="coldRecsGrid" class="books-grid"></div>
+    </section>
+
+    <!-- ==================== VIEW 4: TWINS EXPLORER ==================== -->
+    <section id="view-explorer" class="view-section">
+      <div class="explorer-search-bar glass-panel">
+        <div class="search-input-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="catalogSearchInput" placeholder="Search 10,000 books by title or author (e.g., Harry Potter, Dune, Agatha Christie)..." value="Harry Potter" />
+        </div>
+        <select id="genreFilterSelect" class="glass-select sm">
+          <option value="all">All Genres</option>
+          <option value="fantasy">Fantasy</option>
+          <option value="fiction">Fiction</option>
+          <option value="young-adult">Young Adult</option>
+          <option value="classics">Classics</option>
+          <option value="mystery">Mystery</option>
+          <option value="science-fiction">Sci-Fi</option>
+          <option value="romance">Romance</option>
+          <option value="non-fiction">Non-Fiction</option>
+        </select>
+        <button class="btn-primary-glow sm" onclick="runCatalogSearch()">Search</button>
+      </div>
+
+      <div id="explorerCount" class="section-sub" style="margin: 1rem 0;"></div>
+      <div id="explorerResultsGrid" class="books-grid"></div>
+    </section>
+
+    <!-- ==================== VIEW 5: TELEMETRY & DECAY LAB ==================== -->
+    <section id="view-telemetry" class="view-section">
+      <div class="section-header">
+        <div>
+          <h2>⚡ Real-Time Telemetry & Exponential Decay Lab</h2>
+          <p class="section-sub">
+            <span class="simulated-pill">⚠️ SIMULATED TELEMETRY</span>
+            Goodbooks-10k clickstream events are synthesized from ratings & wishlists. Move across the curve or emit live events directly into SQLite!
+          </p>
+        </div>
+      </div>
+
+      <div class="telemetry-grid">
+        <div class="glass-panel telemetry-form">
+          <h3>🚀 Emit Live Behaviour Event</h3>
+          <p class="section-sub">Persists directly into <code>recsys.db</code> and immediately boosts 14-day trending velocity.</p>
+          <div class="form-row">
+            <label>User ID</label>
+            <input type="number" id="evUserId" value="1" min="1" max="53424" class="glass-input" />
+          </div>
+          <div class="form-row">
+            <label>Book ID</label>
+            <input type="number" id="evBookId" value="1" min="1" max="10000" class="glass-input" />
+          </div>
+          <div class="form-row">
+            <label>Interaction Signal</label>
+            <div class="event-type-grid">
+              <button class="ev-choice active" data-type="view" onclick="selectEventType(this)">👁️ View (+1)</button>
+              <button class="ev-choice" data-type="click" onclick="selectEventType(this)">⚡ Click (+2)</button>
+              <button class="ev-choice" data-type="wishlist" onclick="selectEventType(this)">❤️ Wishlist (+4)</button>
+              <button class="ev-choice" data-type="high_rating" onclick="selectEventType(this)">⭐ Rate 5★ (+5)</button>
+            </div>
+          </div>
+          <button class="btn-primary-glow full" onclick="emitCustomEvent()">Send Live Signal to Backend</button>
+          <div id="liveEventFeed" class="event-feed"></div>
+        </div>
+
+        <div class="glass-panel decay-panel">
+          <div class="decay-header">
+            <div>
+              <h3>📉 Interactive 90-Day Exponential Decay Curve</h3>
+              <p class="section-sub">Hover across days to inspect live decayed weight multiplier $W \cdot e^{-\lambda t}$ (Half-life = 30d).</p>
+            </div>
+            <div id="decayHoverReadout" class="decay-readout">Day 0 → 1.000x</div>
+          </div>
+          <canvas id="decayCanvas" height="280"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 6: BENCHMARKS & ABLATION ==================== -->
+    <section id="view-benchmarks" class="view-section">
+      <div class="section-header">
+        <div>
+          <h2>📊 Empirical Benchmarks & Ablation Study</h2>
+          <p class="section-sub">Evaluated strictly on held-out test data with optimal weights tuned solely on validation split.</p>
+        </div>
+      </div>
+
+      <div class="glass-panel">
+        <h3>🏆 Held-Out Test Split Comparison (K = 10 & K = 20)</h3>
+        <div id="benchmarkBars" class="benchmark-bars"></div>
+        <div class="table-wrap">
+          <table class="metrics-table" id="metricsTable">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>P@5</th>
+                <th>NDCG@5</th>
+                <th>P@10</th>
+                <th>R@10</th>
+                <th>NDCG@10</th>
+                <th>MAP@10</th>
+                <th>NDCG@20</th>
+                <th>R@20</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="figures-grid">
+        <div class="figure-card glass-panel">
+          <img src="/reports/figures/ranking_metrics_comparison.png" alt="Ranking Metrics Comparison" />
+          <div class="fig-cap">Figure 1: Main Models Benchmark (K=10)</div>
+        </div>
+        <div class="figure-card glass-panel">
+          <img src="/reports/figures/k_sensitivity_ndcg.png" alt="K Sensitivity NDCG" />
+          <div class="fig-cap">Figure 2: NDCG Sensitivity Across K ∈ {5, 10, 20}</div>
+        </div>
+        <div class="figure-card glass-panel">
+          <img src="/reports/figures/ablation_study.png" alt="Ablation Study" />
+          <div class="fig-cap">Figure 3: Ablation Study (Removing Signals)</div>
+        </div>
+        <div class="figure-card glass-panel">
+          <img src="/reports/figures/cold_start_comparison.png" alt="Cold Start Comparison" />
+          <div class="fig-cap">Figure 4: Cold-Start Users (&lt;5 Ratings) Benchmark</div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== SLIDE-OVER BOOK INSPECTOR DRAWER ==================== -->
+  <div id="drawerBackdrop" class="drawer-backdrop" onclick="closeBookDrawer()"></div>
+  <aside id="bookDrawer" class="book-drawer">
+    <button class="drawer-close" onclick="closeBookDrawer()">✕</button>
+    <div id="drawerContent" class="drawer-content"></div>
+  </aside>
+
+  <!-- ==================== READER HISTORY MODAL ==================== -->
+  <div id="historyModal" class="modal-backdrop" onclick="if(event.target===this) toggleHistoryModal()">
+    <div class="modal-glass">
+      <div class="modal-header">
+        <h3 id="historyModalTitle">Reader History</h3>
+        <button class="drawer-close static" onclick="toggleHistoryModal()">✕</button>
+      </div>
+      <div id="historyModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastStack" class="toast-stack"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

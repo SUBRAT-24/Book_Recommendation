@@ -1,4 +1,4 @@
-name: CI Check & Deploy to Hugging Face Spaces
+name: CI Check & Free GitHub Pages Deploy
 
 on:
   push:
@@ -7,9 +7,18 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
 jobs:
   verify:
-    name: Validate Python Modules & Frontend Assets
+    name: Validate Python Modules & Static Studio Bundle
     runs-on: ubuntu-latest
 
     steps:
@@ -31,32 +40,44 @@ jobs:
         run: |
           python -m py_compile src/*.py app/*.py
 
-      - name: Verify Frontend & Evaluation Reports exist
+      - name: Verify Frontend, Static Bundle & Reports exist
         run: |
           test -f frontend/index.html
           test -f frontend/styles.css
           test -f frontend/app.js
+          test -f frontend/static_data/catalog.json
+          test -f frontend/static_data/users.json
+          test -f frontend/static_data/metrics.json
           test -f reports/results.csv
 
-  deploy-to-huggingface:
-    name: Sync to Hugging Face Docker Space
+  deploy-pages:
+    name: Deploy BookMind Neural Studio to GitHub Pages (Free)
     needs: verify
-    runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - name: Checkout full history
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Push to Hugging Face Space (if HF_TOKEN & HF_SPACE_REPO secrets configured)
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_SPACE_REPO: ${{ secrets.HF_SPACE_REPO }}
+      - name: Assemble GitHub Pages static bundle
         run: |
-          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE_REPO" ]; then
-            echo "Skipping HF Space sync: Set HF_TOKEN and HF_SPACE_REPO secrets in GitHub Settings to enable auto-deploy."
-            exit 0
-          fi
-          git push --force "https://hf:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_REPO}" main:main
+          mkdir -p dist/reports/figures
+          cp -r frontend/* dist/
+          cp -r reports/figures/* dist/reports/figures/
+          touch dist/.nojekyll
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

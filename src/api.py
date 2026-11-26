@@ -142,6 +142,8 @@ app.add_middleware(
 # Mount static directories if present
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+    if (FRONTEND_DIR / "static_data").exists():
+        app.mount("/static_data", StaticFiles(directory=str(FRONTEND_DIR / "static_data")), name="static_data")
 if FIGURES_DIR.exists():
     app.mount("/reports/figures", StaticFiles(directory=str(FIGURES_DIR)), name="figures")
 
@@ -172,6 +174,16 @@ def serve_frontend():
     if index_path.exists():
         return FileResponse(str(index_path))
     return HTMLResponse("<h1>BookMind AI API Running</h1><p>Visit <a href='/docs'>/docs</a> for API documentation.</p>")
+
+
+@app.get("/styles.css", include_in_schema=False)
+def serve_styles():
+    return FileResponse(str(FRONTEND_DIR / "styles.css"), media_type="text/css")
+
+
+@app.get("/app.js", include_in_schema=False)
+def serve_app_js():
+    return FileResponse(str(FRONTEND_DIR / "app.js"), media_type="application/javascript")
 
 
 # -------------------------------------------------------------

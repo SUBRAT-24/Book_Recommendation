@@ -1,7 +1,10 @@
-// BookMind AI • Interactive Frontend Application Logic
-// Communicates directly with FastAPI REST endpoints (`/api/...`)
+// BookMind AI • Dual-Engine Frontend Application Logic
+// Automatically operates in Live FastAPI Mode when connected to a backend,
+// OR seamlessly in Static Edge Mode (GitHub Pages / Hugging Face Static Space)
+// computing real multi-signal rankings, cold-start cosine blends, and twins client-side.
 
 const STATE = {
+  mode: 'detecting', // 'api' | 'static'
   currentView: 'home',
   currentUserId: 1,
   alpha: 0.70,
@@ -12,6 +15,282 @@ const STATE = {
   gatewayBooks: [],
   selectedEventType: 'view',
   mixerTimer: null
+};
+
+const STATIC_CACHE = {
+  catalog: null,
+  catalogMap: null,
+  users: null,
+  trending: null,
+  gateway: null,
+  twins: null,
+  metrics: null
+};
+
+// =========================================================================
+// 0. DUAL-MODE DATA LAYER (API + STATIC EDGE ENGINE)
+// =========================================================================
+async function loadStaticJson(name) {
+  if (!STATIC_CACHE[name]) {
+    const res = await fetch(`static_data/${name}.json`);
+    STATIC_CACHE[name] = await res.json();
+    if (name === 'catalog') {
+      STATIC_CACHE.catalogMap = new Map(STATIC_CACHE.catalog.map(b => [b.book_id, b]));
+    }
+  }
+  return STATIC_CACHE[name];
+}
+
+function getLocalEvents() {
+  try {
+    return JSON.parse(localStorage.getItem('bookmind_events') || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalEvent(userId, bookId, eventType) {
+  const weights = { view: 1.0, click: 2.0, wishlist: 4.0, high_rating: 5.0 };
+  const events = getLocalEvents();
+  const newEv = {
+    event_id: 900000 + events.length + 1,
+    user_id: Number(userId),
+    book_id: Number(bookId),
+    event_type: eventType,
+    weight: weights[eventType] || 1.0,
+    timestamp: new Date().toISOString(),
+    days_ago: 0.0,
+    is_simulated: 0
+  };
+  events.unshift(newEv);
+  localStorage.setItem('bookmind_events', JSON.stringify(events.slice(0, 100)));
+  return newEv;
+}
+
+const DATA_CLIENT = {
+  async init() {
+    const textEl = document.getElementById('apiHealthText');
+    try {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), 1400);
+      const res = await fetch('api/health', { signal: controller.signal });
+      clearTimeout(id);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.status === 'healthy') {
+          STATE.mode = 'api';
+          textEl.textContent = `FastAPI Live • ${data.total_books.toLocaleString()} Books`;
+          return;
+        }
+      }
+    } catch {
+      // Fallback cleanly to Static Edge Mode
+    }
+    STATE.mode = 'static';
+    await Promise.all([loadStaticJson('trending'), loadStaticJson('users'), loadStaticJson('catalog')]);
+    textEl.textContent = `Static Edge Live • ${STATIC_CACHE.catalog.length.toLocaleString()} Books`;
+  },
+
+  async getTrending(k = 5) {
+    if (STATE.mode === 'api') {
+      const res = await fetch(`api/trending?k=${k}`);
+      return await res.json();
+    }
+    const base = await loadStaticJson('trending');
+    const localEvs = getLocalEvents();
+    const boostMap = {};
+    localEvs.forEach(e => { boostMap[e.book_id] = (boostMap[e.book_id] || 0) + e.weight; });
+    const list = base.trending_books.map(b => ({
+      ...b,
+      trending_score: (b.trending_score || 0) + (boostMap[b.book_id] || 0)
+    })).sort((a, b) => b.trending_score - a.trending_score);
+    return { k, trending_books: list.slice(0, k) };
+  },
+
+  async getSampleUsers() {
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/users/samples');
+      return await res.json();
+    }
+    return await loadStaticJson('users');
+  },
+
+  async getUserHistory(userId) {
+    if (STATE.mode === 'api') {
+      const res = await fetch(`api/users/${userId}/history`);
+      return await res.json();
+    }
+    const data = await loadStaticJson('users');
+    const catalogMap = STATIC_CACHE.catalogMap;
+    const u = data.users.find(x => x.user_id === Number(userId)) || data.users[0];
+    const localEvs = getLocalEvents()
+      .filter(e => e.user_id === Number(userId))
+      .map(e => ({ ...e, title: catalogMap?.get(e.book_id)?.title || `Book #${e.book_id}` }));
+    return {
+      user_id: u.user_id,
+      total_rated: u.total_rated,
+      ratings: u.ratings,
+      recent_events: [...localEvs, ...u.recent_events].slice(0, 15)
+    };
+  },
+
+  async getUserRecommendations(userId, k, alpha, beta, gamma) {
+    if (STATE.mode === 'api') {
+      const res = await fetch(`api/recommendations/user/${userId}?k=${k}&alpha=${alpha}&beta=${beta}&gamma=${gamma}`);
+      return await res.json();
+    }
+    const data = await loadStaticJson('users');
+    const u = data.users.find(x => x.user_id === Number(userId)) || data.users[0];
+    const sum = alpha + beta + gamma || 1;
+    const wCf = alpha / sum, wCbf = beta / sum, wBeh = gamma / sum;
+    const localBoosts = {};
+    getLocalEvents().filter(e => e.user_id === Number(userId)).forEach(e => {
+      localBoosts[e.book_id] = (localBoosts[e.book_id] || 0) + 0.08 * e.weight;
+    });
+
+    const scored = u.candidates.map(c => {
+      const behAdj = Math.min(1.0, c.beh + (localBoosts[c.book_id] || 0));
+      const final = (wCf * c.cf) + (wCbf * c.cbf) + (wBeh * behAdj);
+      return { ...c, beh: behAdj, final };
+    }).sort((a, b) => b.final - a.final);
+
+    return { user_id: userId, k, recommendations: scored.slice(0, k) };
+  },
+
+  async getGatewayBooks() {
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/books/gateway');
+      return await res.json();
+    }
+    const gw = await loadStaticJson('gateway');
+    return { books: gw.books };
+  },
+
+  async getColdStartRecommendations(bookIds, k = 10, beta = 0.65, gamma = 0.35) {
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/recommendations/cold-start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ book_ids: bookIds, k, beta, gamma })
+      });
+      return await res.json();
+    }
+    await loadStaticJson('catalog');
+    const gw = await loadStaticJson('gateway');
+    const selectedSet = new Set(bookIds);
+    const cbfAccum = {};
+
+    bookIds.forEach(gid => {
+      const pairs = gw.seed_sims[String(gid)] || [];
+      pairs.forEach(([bid, sim]) => {
+        if (!selectedSet.has(bid)) {
+          cbfAccum[bid] = (cbfAccum[bid] || 0) + sim;
+        }
+      });
+    });
+
+    const maxCbf = Math.max(...Object.values(cbfAccum), 0.01);
+    const results = Object.entries(cbfAccum).map(([bidStr, rawCbf]) => {
+      const bid = Number(bidStr);
+      const book = STATIC_CACHE.catalogMap.get(bid);
+      if (!book) return null;
+      const cbfNorm = rawCbf / maxCbf;
+      const behNorm = gw.beh_scores[bidStr] || 0.1;
+      const final = beta * cbfNorm + gamma * behNorm;
+      return { ...book, cf: 0.0, cbf: cbfNorm, beh: behNorm, final };
+    }).filter(Boolean).sort((a, b) => b.final - a.final);
+
+    return { onboarding_books: bookIds, k, recommendations: results.slice(0, k) };
+  },
+
+  async searchBooks(q, genre, limit = 12) {
+    if (STATE.mode === 'api') {
+      const res = await fetch(`api/books?q=${encodeURIComponent(q)}&genre=${encodeURIComponent(genre)}&limit=${limit}`);
+      return await res.json();
+    }
+    const catalog = await loadStaticJson('catalog');
+    const qNorm = (q || '').trim().toLowerCase();
+    const gNorm = (genre || 'all').trim().toLowerCase();
+    const filtered = catalog.filter(b => {
+      const matchQ = !qNorm || b.title.toLowerCase().includes(qNorm) || b.authors.toLowerCase().includes(qNorm);
+      const matchG = gNorm === 'all' || (b.top_tags || '').toLowerCase().includes(gNorm);
+      return matchQ && matchG;
+    });
+    return { total: filtered.length, books: filtered.slice(0, limit) };
+  },
+
+  async getBookDetails(bookId) {
+    if (STATE.mode === 'api') {
+      const res = await fetch(`api/books/${bookId}`);
+      return await res.json();
+    }
+    await Promise.all([loadStaticJson('catalog'), loadStaticJson('twins')]);
+    const catalogMap = STATIC_CACHE.catalogMap;
+    const book = catalogMap.get(Number(bookId));
+    const entry = STATIC_CACHE.twins[String(bookId)];
+
+    const mapPairs = (pairs) => (pairs || []).map(([bid, sim]) => {
+      const item = catalogMap.get(bid);
+      return item ? { ...item, similarity: sim } : null;
+    }).filter(Boolean);
+
+    if (entry) {
+      return {
+        book,
+        collaborative_similar_books: mapPairs(entry.cf),
+        content_similar_books: mapPairs(entry.cbf)
+      };
+    }
+
+    // Dynamic Jaccard tag fallback across catalog for any uncached book ID
+    const targetTags = new Set((book.top_tags || '').split(',').map(s => s.trim()).filter(Boolean));
+    const scored = [];
+    for (const cand of STATIC_CACHE.catalog) {
+      if (cand.book_id === book.book_id) continue;
+      const cTags = (cand.top_tags || '').split(',').map(s => s.trim()).filter(Boolean);
+      const overlap = cTags.filter(t => targetTags.has(t)).length;
+      if (overlap > 0) {
+        const union = targetTags.size + cTags.length - overlap;
+        scored.push({ ...cand, similarity: Number((overlap / Math.max(union, 1)).toFixed(3)) });
+      }
+    }
+    scored.sort((a, b) => b.similarity - a.similarity);
+    return {
+      book,
+      collaborative_similar_books: scored.slice(0, 4),
+      content_similar_books: scored.slice(0, 4)
+    };
+  },
+
+  async logEvent(userId, bookId, eventType) {
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, book_id: bookId, event_type: eventType })
+      });
+      return await res.json();
+    }
+    const ev = saveLocalEvent(userId, bookId, eventType);
+    const tr = await this.getTrending(20);
+    const match = tr.trending_books.find(b => b.book_id === Number(bookId));
+    return {
+      status: 'success',
+      event_id: ev.event_id,
+      user_id: userId,
+      book_id: bookId,
+      event_type: eventType,
+      new_trending_score: Number((match?.trending_score || ev.weight).toFixed(2))
+    };
+  },
+
+  async getMetrics() {
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/metrics');
+      return await res.json();
+    }
+    return await loadStaticJson('metrics');
+  }
 };
 
 // =========================================================================
@@ -91,7 +370,7 @@ function initNeuralCanvas() {
 }
 
 // =========================================================================
-// 2. NAVIGATION & HEALTH CHECK
+// 2. NAVIGATION
 // =========================================================================
 function switchView(viewName) {
   STATE.currentView = viewName;
@@ -113,19 +392,6 @@ function switchView(viewName) {
 document.querySelectorAll('.nav-pill').forEach(btn => {
   btn.addEventListener('click', () => switchView(btn.dataset.view));
 });
-
-async function checkApiHealth() {
-  const textEl = document.getElementById('apiHealthText');
-  try {
-    const res = await fetch('/api/health');
-    const data = await res.json();
-    if (data.status === 'healthy') {
-      textEl.textContent = `FastAPI Live • ${data.total_books.toLocaleString()} Books`;
-    }
-  } catch (err) {
-    textEl.textContent = 'API Offline';
-  }
-}
 
 // =========================================================================
 // 3. SVG COVER FALLBACK & 3D TILT BOOK CARD RENDERER
@@ -156,18 +422,15 @@ function attachCardTilt(card) {
   });
 }
 
-function createBookCardElement(book, idx, options = {}) {
+function createBookCardElement(book, idx) {
   const card = document.createElement('div');
   card.className = 'book-card-3d';
   card.style.animationDelay = `${Math.min(idx * 45, 450)}ms`;
 
   const tags = (book.top_tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 3);
-  const scoreVal = book.final !== undefined
-    ? book.final
-    : (book.trending_score !== undefined ? book.trending_score : (book.average_rating || 0));
   const scoreLabel = book.final !== undefined
     ? `${(book.final * 100).toFixed(0)}% Match`
-    : (book.trending_score !== undefined ? `🔥 ${book.trending_score.toFixed(0)}` : `★ ${Number(book.average_rating || 0).toFixed(2)}`);
+    : (book.trending_score !== undefined ? `🔥 ${Number(book.trending_score).toFixed(0)}` : `★ ${Number(book.average_rating || 0).toFixed(2)}`);
 
   const hasSignals = book.cf !== undefined && book.cbf !== undefined && book.beh !== undefined;
   const cfPct = hasSignals ? Math.round(book.cf * 100) : 0;
@@ -227,16 +490,14 @@ function createBookCardElement(book, idx, options = {}) {
 async function loadTrending() {
   const grid = document.getElementById('homeTrendingGrid');
   grid.innerHTML = '<div class="section-sub">Loading live momentum...</div>';
-  const res = await fetch('/api/trending?k=5');
-  const data = await res.json();
+  const data = await DATA_CLIENT.getTrending(5);
   grid.innerHTML = '';
   data.trending_books.forEach((b, i) => grid.appendChild(createBookCardElement(b, i)));
 }
 
 async function loadSampleUsers() {
   const select = document.getElementById('userSelect');
-  const res = await fetch('/api/users/samples');
-  const data = await res.json();
+  const data = await DATA_CLIENT.getSampleUsers();
   select.innerHTML = data.users.map(u => `
     <option value="${u.user_id}">
       Reader #${u.user_id} (${u.ratings_count} books • ★${u.avg_rating})
@@ -298,7 +559,7 @@ function applyPreset(a, b, g, el) {
     STATE.k = parseInt(document.getElementById('kSlider').value, 10);
     updateBlendVisuals();
     clearTimeout(STATE.mixerTimer);
-    STATE.mixerTimer = setTimeout(loadMixerRecommendations, 180);
+    STATE.mixerTimer = setTimeout(loadMixerRecommendations, 120);
   });
 });
 
@@ -308,9 +569,7 @@ async function loadMixerRecommendations() {
   spinner.style.display = 'block';
   document.getElementById('mixerTitle').textContent = `Top-${STATE.k} Personalized Picks for Reader #${STATE.currentUserId}`;
 
-  const url = `/api/recommendations/user/${STATE.currentUserId}?k=${STATE.k}&alpha=${STATE.alpha}&beta=${STATE.beta}&gamma=${STATE.gamma}`;
-  const res = await fetch(url);
-  const data = await res.json();
+  const data = await DATA_CLIENT.getUserRecommendations(STATE.currentUserId, STATE.k, STATE.alpha, STATE.beta, STATE.gamma);
 
   spinner.style.display = 'none';
   grid.innerHTML = '';
@@ -321,9 +580,7 @@ async function loadMixerRecommendations() {
 // 5. COLD-START TASTE STUDIO
 // =========================================================================
 async function loadGatewayBooks() {
-  const grid = document.getElementById('gatewayGrid');
-  const res = await fetch('/api/books/gateway');
-  const data = await res.json();
+  const data = await DATA_CLIENT.getGatewayBooks();
   STATE.gatewayBooks = data.books;
   renderGatewayGrid();
   runColdStart();
@@ -368,12 +625,7 @@ function updateGatewaySummary() {
 async function runColdStart() {
   const grid = document.getElementById('coldRecsGrid');
   grid.innerHTML = '<div class="section-sub">Synthesizing semantic taste centroid...</div>';
-  const res = await fetch('/api/recommendations/cold-start', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ book_ids: Array.from(STATE.selectedGatewayIds), k: 10, beta: 0.65, gamma: 0.35 })
-  });
-  const data = await res.json();
+  const data = await DATA_CLIENT.getColdStartRecommendations(Array.from(STATE.selectedGatewayIds), 10, 0.65, 0.35);
   grid.innerHTML = '';
   data.recommendations.forEach((b, i) => grid.appendChild(createBookCardElement(b, i)));
 }
@@ -384,8 +636,7 @@ async function runColdStart() {
 async function runCatalogSearch() {
   const q = document.getElementById('catalogSearchInput').value;
   const genre = document.getElementById('genreFilterSelect').value;
-  const res = await fetch(`/api/books?q=${encodeURIComponent(q)}&genre=${encodeURIComponent(genre)}&limit=12`);
-  const data = await res.json();
+  const data = await DATA_CLIENT.searchBooks(q, genre, 12);
   document.getElementById('explorerCount').textContent = `Found ${data.total.toLocaleString()} matching titles — click any book to inspect Collaborative & Content twins.`;
   const grid = document.getElementById('explorerResultsGrid');
   grid.innerHTML = '';
@@ -407,8 +658,7 @@ async function openBookDrawer(bookSummary) {
   backdrop.classList.add('open');
   content.innerHTML = '<p style="color:#94A3B8; padding-top:40px;">Fetching neural book twin vectors...</p>';
 
-  const res = await fetch(`/api/books/${bookSummary.book_id}`);
-  const data = await res.json();
+  const data = await DATA_CLIENT.getBookDetails(bookSummary.book_id);
   const b = data.book;
 
   const hasScore = bookSummary.final !== undefined;
@@ -486,12 +736,7 @@ function closeBookDrawer() {
 // 8. LIVE TELEMETRY EVENTS & INTERACTIVE DECAY CANVAS
 // =========================================================================
 async function emitQuickEvent(userId, bookId, eventType, bookTitle) {
-  const res = await fetch('/api/events', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: userId, book_id: bookId, event_type: eventType })
-  });
-  const data = await res.json();
+  const data = await DATA_CLIENT.logEvent(userId, bookId, eventType);
   showToast(`Logged ${eventType.toUpperCase()} (#${data.event_id}) on "${bookTitle.slice(0, 26)}..."`);
   if (STATE.currentView === 'home') loadTrending();
   if (STATE.currentView === 'mixer') loadMixerRecommendations();
@@ -506,18 +751,14 @@ function selectEventType(btn) {
 async function emitCustomEvent() {
   const uid = parseInt(document.getElementById('evUserId').value, 10);
   const bid = parseInt(document.getElementById('evBookId').value, 10);
-  const res = await fetch('/api/events', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: uid, book_id: bid, event_type: STATE.selectedEventType })
-  });
-  const data = await res.json();
+  const data = await DATA_CLIENT.logEvent(uid, bid, STATE.selectedEventType);
   const feed = document.getElementById('liveEventFeed');
   const item = document.createElement('div');
   item.className = 'feed-item';
-  item.textContent = `[SQLite #${data.event_id}] User ${uid} → ${STATE.selectedEventType.toUpperCase()} Book #${bid} | Trending Velocity: ${data.new_trending_score}`;
+  const storeTag = STATE.mode === 'api' ? 'SQLite' : 'EdgeLog';
+  item.textContent = `[${storeTag} #${data.event_id}] User ${uid} → ${STATE.selectedEventType.toUpperCase()} Book #${bid} | Velocity: ${data.new_trending_score}`;
   feed.prepend(item);
-  showToast(`Event #${data.event_id} persisted to recsys.db!`);
+  showToast(`Event #${data.event_id} persisted!`);
 }
 
 function drawDecayCurve(hoverDay = null) {
@@ -533,7 +774,6 @@ function drawDecayCurve(hoverDay = null) {
   const ph = h - padT - padB;
   const lambda = Math.log(2) / 30;
 
-  // Grid lines
   ctx.strokeStyle = 'rgba(148,163,184,0.12)';
   ctx.lineWidth = 1;
   [0, 0.25, 0.5, 0.75, 1].forEach(val => {
@@ -544,7 +784,6 @@ function drawDecayCurve(hoverDay = null) {
     ctx.fillText(val.toFixed(2), 4, y + 4);
   });
 
-  // Decay Curve Gradient Fill
   ctx.beginPath();
   for (let d = 0; d <= 90; d++) {
     const x = padL + (d / 90) * pw;
@@ -555,7 +794,6 @@ function drawDecayCurve(hoverDay = null) {
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Interactive cursor marker
   if (hoverDay !== null) {
     const d = Math.max(0, Math.min(90, hoverDay));
     const mult = Math.exp(-lambda * d);
@@ -599,10 +837,9 @@ async function toggleHistoryModal() {
   modal.classList.add('open');
   document.getElementById('historyModalTitle').textContent = `Reader #${STATE.currentUserId} History & Live Telemetry`;
   const body = document.getElementById('historyModalBody');
-  body.innerHTML = 'Loading SQLite history...';
+  body.innerHTML = 'Loading history...';
 
-  const res = await fetch(`/api/users/${STATE.currentUserId}/history`);
-  const data = await res.json();
+  const data = await DATA_CLIENT.getUserHistory(STATE.currentUserId);
   body.innerHTML = `
     <p class="section-sub" style="margin-bottom:14px;">Total rated books in training split: <strong>${data.total_rated}</strong></p>
     <h4 style="margin-bottom:8px;">Top Rated Books</h4>
@@ -630,8 +867,7 @@ async function toggleHistoryModal() {
 }
 
 async function loadMetrics() {
-  const res = await fetch('/api/metrics');
-  const data = await res.json();
+  const data = await DATA_CLIENT.getMetrics();
   const rows = data.results;
   const mainRows = rows.slice(0, 5);
   const maxNdcg = Math.max(...mainRows.map(r => r['NDCG@10'] || 0), 0.18);
@@ -680,10 +916,10 @@ function showToast(msg) {
   setTimeout(() => { el.remove(); }, 3400);
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
   initNeuralCanvas();
-  checkApiHealth();
+  updateBlendVisuals();
+  await DATA_CLIENT.init();
   loadTrending();
   loadSampleUsers();
-  updateBlendVisuals();
 });

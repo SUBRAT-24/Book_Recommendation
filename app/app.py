@@ -58,7 +58,7 @@ from src.db import get_connection, log_event as db_log_event, get_user_events, g
 # Streamlit Page Config & Custom Design System
 # -------------------------------------------------------------
 st.set_page_config(
-    page_title="BookMind AI • Hybrid Recommender",
+    page_title="BookVerse — Discover Stories That Match Your World.",
     page_icon="📚",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -264,7 +264,7 @@ st.sidebar.markdown("## 📚 Discovery Navigation")
 nav_selection = st.sidebar.radio(
     "Go to Module:",
     [
-        "✨ Neural Studio (Interactive Web App)",
+        "✨ BookVerse Web Platform",
         "🏠 Landing & Discovery Hub",
         "🎯 Personalized Recommender",
         "🌟 Taste Matcher (Cold-Start)",
@@ -275,7 +275,7 @@ nav_selection = st.sidebar.radio(
     index=0
 )
 
-st.sidebar.link_button("🚀 Open Fullscreen Neural Studio", "http://127.0.0.1:8000", use_container_width=True)
+st.sidebar.link_button("🚀 Open Fullscreen BookVerse Platform", "http://127.0.0.1:8000", use_container_width=True)
 
 st.sidebar.markdown("---")
 st.sidebar.markdown("### ⚙️ Engine Integration Mode")
@@ -345,6 +345,22 @@ simulated with random timestamps and a 90-day exponential decay.
 # -------------------------------------------------------------
 # Helper: Render Book Card with Cover & Live Action Buttons
 # -------------------------------------------------------------
+def _typographic_cover_uri(bid: int, title: str, author: str) -> str:
+    import html
+    import urllib.parse
+    short_title = html.escape(title.split("(")[0].strip()[:34])
+    short_author = html.escape(author.split(",")[0].strip()[:28])
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="360" viewBox="0 0 240 360">'
+        '<rect width="240" height="360" fill="#132238"/>'
+        '<rect x="14" y="14" width="212" height="332" rx="8" fill="none" stroke="#F0ECFA" stroke-opacity="0.3"/>'
+        f'<text x="120" y="160" text-anchor="middle" fill="#FFFFFF" font-family="Georgia" font-size="16" font-weight="700">{short_title}</text>'
+        f'<text x="120" y="290" text-anchor="middle" fill="#F0ECFA" font-family="sans-serif" font-size="11">{short_author}</text>'
+        '</svg>'
+    )
+    return "data:image/svg+xml;charset=UTF-8," + urllib.parse.quote(svg)
+
+
 def render_book_card(
     book: Dict,
     user_id: int,
@@ -358,15 +374,16 @@ def render_book_card(
     rating = float(book.get("average_rating", 0.0))
     img_url = str(book.get("image_url", "")).strip()
 
-    # Image fallback if empty or broken
+    # Meaningful typographic book cover fallback when image is unavailable
+    fallback_uri = _typographic_cover_uri(bid, title, author)
     if not img_url or "nophoto" in img_url:
-        img_url = f"https://picsum.photos/seed/{bid}/200/300"
+        img_url = fallback_uri
 
     final_score = float(book.get("final", book.get("cbf", book.get("trending_score", 0.0))))
 
     st.markdown(f"""
     <div class="book-card">
-        <img src="{img_url}" style="width:100%; height:190px; object-fit:cover; border-radius:8px;" onerror="this.src='https://picsum.photos/seed/{bid}/200/300';"/>
+        <img src="{img_url}" style="width:100%; height:190px; object-fit:cover; border-radius:8px;" onerror="this.onerror=null; this.src='{fallback_uri}';"/>
         <div class="book-title" title="{title}">{title}</div>
         <div class="book-author">{author}</div>
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -428,13 +445,13 @@ def render_book_card(
 
 
 # -------------------------------------------------------------
-# MODULE 0: INTERACTIVE NEURAL STUDIO (ANIMATED SPA)
+# MODULE 0: BOOKVERSE INTERACTIVE WEB PLATFORM
 # -------------------------------------------------------------
-if nav_selection == "✨ Neural Studio (Interactive Web App)":
+if nav_selection == "✨ BookVerse Web Platform":
     col_h1, col_h2 = st.columns([4, 1])
     with col_h1:
-        st.markdown("### ✨ BookMind AI • Interactive Neural Studio")
-        st.caption("Full-motion 3D tilt cards, interactive particle constellation, live signal mixer, slide-out twins inspector & exponential decay canvas.")
+        st.markdown("### 📚 BookVerse — Discover Stories That Match Your World.")
+        st.caption("Editorial book discovery platform powered by Collaborative Filtering, Content-Based Learning, and User Behaviour Analytics.")
     with col_h2:
         st.link_button("↗️ Open Fullscreen", "http://127.0.0.1:8000", use_container_width=True)
     components.iframe("http://127.0.0.1:8000", height=900, scrolling=True)
@@ -446,9 +463,9 @@ elif nav_selection == "🏠 Landing & Discovery Hub":
     st.markdown("""
     <div class="hero-banner">
         <div style="font-size:0.85rem; font-weight:700; color:#A5B4FC; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:6px;">
-            🌟 Multi-Signal Hybrid Recommender Platform
+            YOUR PERSONALIZED READING EXPERIENCE
         </div>
-        <div class="hero-title">BookMind AI Discovery Engine</div>
+        <div class="hero-title">BookVerse — Find Your Next Favourite Book</div>
         <div class="hero-subtitle">
             A production-grade recommendation architecture fusing Truncated SVD Matrix Factorization, 
             TF-IDF Semantic Content Profiling, and Time-Decayed Behavioral Clickstream Telemetry.

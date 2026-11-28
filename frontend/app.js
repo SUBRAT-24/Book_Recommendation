@@ -1,23 +1,26 @@
-// BookMind AI • Product Dual-Engine + Live Browser ML Suite
-// Connects live to FastAPI backend (`/api/...`) OR runs real TF-IDF Cosine,
-// Item-KNN Affinity, Exponential Time-Decay & Bayesian Popularity directly in-browser.
+// =========================================================================
+// BookVerse Frontend Application
+// Connects cleanly to FastAPI Python Backend (`/api/...`) OR runs identically
+// in Static Edge Mode (GitHub Pages) using exported Goodbooks-10k artifacts
+// and real browser TF-IDF / Item-KNN / Exponential Time-Decay / Bayesian engines.
+// =========================================================================
 
 const STATE = {
   mode: 'detecting', // 'api' | 'static'
   currentView: 'home',
-  currentUserId: 1,
-  activeAccount: null, // { user_id, username, display_name, account_type, ratings_count }
-  alpha: 0.70,
-  beta: 0.20,
-  gamma: 0.10,
-  k: 10,
-  selectedGatewayIds: new Set([1, 2, 24]),
-  gatewayBooks: [],
-  selectedEventType: 'view',
-  mixerTimer: null
+  previousView: 'home',
+  currentUser: null, // { user_id, username, display_name, account_type }
+  weights: { alpha: 0.70, beta: 0.20, gamma: 0.10 },
+  homeCategory: 'All Books',
+  homeRecMode: 'best',
+  recPageMode: 'best',
+  exploreCategory: 'All Books',
+  explorePage: 1,
+  starterSelectedIds: new Set([1, 2, 24]),
+  currentDetailBookId: null
 };
 
-const STATIC_CACHE = {
+const CACHE = {
   catalog: null,
   catalogMap: null,
   users: null,
@@ -28,12 +31,104 @@ const STATIC_CACHE = {
 };
 
 // =========================================================================
-// 0A. LIVE CLIENT-SIDE ML ENGINE (TF-IDF + ITEM-KNN + EXP DECAY + BAYESIAN)
+// 1. SAFE HELPERS & TYPOGRAPHIC BOOK COVER FALLBACK (NO RANDOM STOCK PHOTOS)
+// =========================================================================
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function extractPrimaryGenre(topTagsStr) {
+  const tags = String(topTagsStr || '').toLowerCase();
+  const map = [
+    ['science fiction', 'Science Fiction'],
+    ['sci fi', 'Science Fiction'],
+    ['fantasy', 'Fantasy'],
+    ['mystery', 'Mystery'],
+    ['romance', 'Romance'],
+    ['self help', 'Self-Development'],
+    ['personal development', 'Self-Development'],
+    ['psychology', 'Self-Development'],
+    ['technology', 'Technology'],
+    ['computer', 'Technology'],
+    ['historical fiction', 'Historical Fiction'],
+    ['classics', 'Classics'],
+    ['nonfiction', 'Non-Fiction'],
+    ['non fiction', 'Non-Fiction'],
+    ['young adult', 'Young Adult'],
+    ['fiction', 'Fiction']
+  ];
+  for (const [needle, label] of map) {
+    if (tags.includes(needle)) return label;
+  }
+  return 'General Fiction';
+}
+
+function makeTypographicCover(book) {
+  const palettes = [
+    ['#132238', '#274060', '#F0ECFA'],
+    ['#2D1E40', '#4C3375', '#FAF7F2'],
+    ['#1E3A34', '#2F5D50', '#F2EFE9'],
+    ['#3D1E2E', '#6B324E', '#FDF8F5'],
+    ['#1B2A4A', '#3B429F', '#EEF2FF']
+  ];
+  const pal = palettes[Math.abs(Number(book.book_id || 1)) % palettes.length];
+  const rawTitle = String(book.title || 'BookVerse Edition').split('(')[0].trim();
+  const titleWords = rawTitle.split(/\s+/);
+  const lines = [];
+  let current = '';
+  for (const w of titleWords) {
+    if ((current + ' ' + w).trim().length > 17 && current) {
+      lines.push(current);
+      current = w;
+      if (lines.length >= 3) break;
+    } else {
+      current = (current + ' ' + w).trim();
+    }
+  }
+  if (current && lines.length < 4) lines.push(current);
+
+  const author = String(book.authors || 'Unknown Author').split(',')[0].trim().slice(0, 26);
+  const genre = extractPrimaryGenre(book.top_tags).toUpperCase();
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450">
+    <defs>
+      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${pal[0]}"/>
+        <stop offset="100%" stop-color="${pal[1]}"/>
+      </linearGradient>
+    </defs>
+    <rect width="300" height="450" fill="url(#g)"/>
+    <rect x="18" y="18" width="264" height="414" rx="10" fill="none" stroke="${pal[2]}" stroke-opacity="0.28" stroke-width="1.5"/>
+    <text x="150" y="64" text-anchor="middle" fill="${pal[2]}" fill-opacity="0.78" font-family="sans-serif" font-size="11" font-weight="700" letter-spacing="2">${escapeHtml(genre)}</text>
+    <line x1="95" y1="84" x2="205" y2="84" stroke="${pal[2]}" stroke-opacity="0.3" stroke-width="1"/>
+    ${lines.map((ln, idx) => `<text x="150" y="${175 + idx * 32}" text-anchor="middle" fill="#FFFFFF" font-family="Georgia, serif" font-size="22" font-weight="700">${escapeHtml(ln)}</text>`).join('')}
+    <line x1="115" y1="335" x2="185" y2="335" stroke="${pal[2]}" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="150" y="370" text-anchor="middle" fill="${pal[2]}" fill-opacity="0.92" font-family="sans-serif" font-size="13" font-weight="600">${escapeHtml(author)}</text>
+    <text x="150" y="410" text-anchor="middle" fill="${pal[2]}" fill-opacity="0.55" font-family="sans-serif" font-size="10">BOOKVERSE EDITION</text>
+  </svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+function getBookCoverUrl(book) {
+  const url = String(book.image_url || '').trim();
+  if (!url || url.includes('nophoto')) {
+    return makeTypographicCover(book);
+  }
+  return url;
+}
+
+// =========================================================================
+// 2. LIVE CLIENT-SIDE ML ENGINE (STATIC EDGE FALLBACK FOR GITHUB PAGES)
 // =========================================================================
 const ML_ENGINE = {
   built: false,
   idf: new Map(),
-  bookVectors: [], // [{ book_id, terms: Map<term, weight>, tagSet: Set<string>, bayesianPop: number }]
+  bookVectors: [],
   bookVecMap: new Map(),
 
   tokenize(book) {
@@ -43,12 +138,10 @@ const ML_ENGINE = {
 
   buildIndex(catalog) {
     if (this.built || !catalog || !catalog.length) return;
-    const t0 = performance.now();
     const df = new Map();
     const tokenized = catalog.map(b => {
       const toks = this.tokenize(b);
-      const unique = new Set(toks);
-      unique.forEach(t => df.set(t, (df.get(t) || 0) + 1));
+      new Set(toks).forEach(t => df.set(t, (df.get(t) || 0) + 1));
       return { book: b, toks };
     });
 
@@ -59,14 +152,10 @@ const ML_ENGINE = {
       }
     });
 
-    // Global Bayesian prior constants (C = global mean, m = 70th percentile votes ~ 40,000)
-    const C = 4.00;
-    const m = 40000;
-
+    const C = 4.00, m = 40000;
     this.bookVectors = tokenized.map(({ book, toks }) => {
       const tf = new Map();
       toks.forEach(t => { if (this.idf.has(t)) tf.set(t, (tf.get(t) || 0) + 1); });
-
       const vec = new Map();
       let normSq = 0;
       tf.forEach((cnt, t) => {
@@ -80,88 +169,54 @@ const ML_ENGINE = {
       const v = Number(book.ratings_count || 1000);
       const R = Number(book.average_rating || 4.0);
       const bayesianPop = ((v / (v + m)) * R) + ((m / (v + m)) * C);
-
       const tagSet = new Set((book.top_tags || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
       const entry = { book, vec, tagSet, bayesianPop };
       this.bookVecMap.set(book.book_id, entry);
       return entry;
     });
-
     this.built = true;
-    console.log(`ML_ENGINE TF-IDF index built across ${N} books in ${(performance.now() - t0).toFixed(1)}ms`);
   },
 
-  buildUserCentroid(ratedMap) {
-    // ratedMap: { book_id: rating }
+  scoreCustomUser(ratedMap, eventsList, trendingMap, alpha, beta, gamma, k = 10) {
+    const ratedIds = new Set(Object.keys(ratedMap).map(Number));
     const centroid = new Map();
+    const likedTags = new Map();
+
     Object.entries(ratedMap).forEach(([bidStr, rating]) => {
       if (Number(rating) < 3.5) return;
       const entry = this.bookVecMap.get(Number(bidStr));
       if (!entry) return;
-      const w = Number(rating);
-      entry.vec.forEach((val, term) => {
-        centroid.set(term, (centroid.get(term) || 0) + val * w);
-      });
+      entry.vec.forEach((val, term) => centroid.set(term, (centroid.get(term) || 0) + val * Number(rating)));
+      entry.tagSet.forEach(t => likedTags.set(t, (likedTags.get(t) || 0) + Number(rating)));
     });
 
     let normSq = 0;
     centroid.forEach(v => { normSq += v * v; });
     const norm = Math.sqrt(normSq) || 1;
-    centroid.forEach((v, k) => centroid.set(k, v / norm));
-    return centroid;
-  },
-
-  topTermsFromCentroid(centroid, limit = 6) {
-    return Array.from(centroid.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limit)
-      .map(x => x[0]);
-  },
-
-  scoreCustomUser(ratedMap, eventsList, trendingMap, alpha, beta, gamma, k = 10) {
-    const t0 = performance.now();
-    const ratedIds = new Set(Object.keys(ratedMap).map(Number));
-    const centroid = this.buildUserCentroid(ratedMap);
+    centroid.forEach((v, k2) => centroid.set(k2, v / norm));
     const hasProfile = centroid.size > 0;
-    const lam = Math.log(2) / 30.0;
 
-    // Personal decayed BEH scores from live events
+    const lam = Math.log(2) / 30.0;
     const personalBeh = new Map();
     const nowMs = Date.now();
     eventsList.forEach(ev => {
       const daysAgo = Math.max(0, (nowMs - new Date(ev.timestamp).getTime()) / 86400000);
-      const decayed = (ev.weight || 1) * Math.exp(-lam * daysAgo);
-      personalBeh.set(ev.book_id, (personalBeh.get(ev.book_id) || 0) + decayed);
-    });
-
-    // Item-KNN tag/author affinity for custom users based on high-rated books
-    const likedTags = new Map();
-    Object.entries(ratedMap).forEach(([bidStr, rating]) => {
-      if (Number(rating) >= 4.0) {
-        const entry = this.bookVecMap.get(Number(bidStr));
-        if (entry) entry.tagSet.forEach(t => likedTags.set(t, (likedTags.get(t) || 0) + Number(rating)));
-      }
+      personalBeh.set(ev.book_id, (personalBeh.get(ev.book_id) || 0) + (ev.weight || 1) * Math.exp(-lam * daysAgo));
     });
 
     const scored = [];
     let maxCf = 1e-6, maxCbf = 1e-6, maxBeh = 1e-6;
-
     for (const entry of this.bookVectors) {
       const bid = entry.book.book_id;
       if (ratedIds.has(bid)) continue;
 
-      // 1. Live TF-IDF Cosine Score
       let cbfRaw = 0;
       if (hasProfile) {
-        entry.vec.forEach((w, term) => {
-          const uW = centroid.get(term);
-          if (uW) cbfRaw += w * uW;
-        });
+        entry.vec.forEach((w, term) => { const uw = centroid.get(term); if (uw) cbfRaw += w * uw; });
       } else {
         cbfRaw = entry.bayesianPop / 5.0;
       }
 
-      // 2. Item-KNN Co-Tag CF Approximation (for new user without SVD row)
       let cfRaw = 0;
       if (likedTags.size > 0) {
         entry.tagSet.forEach(t => { cfRaw += (likedTags.get(t) || 0); });
@@ -169,20 +224,17 @@ const ML_ENGINE = {
         cfRaw = entry.bayesianPop;
       }
 
-      // 3. Exponential Time-Decayed Behaviour + Global Trending Momentum
       const behRaw = (personalBeh.get(bid) || 0) + 0.05 * (trendingMap.get(bid) || 0) + (entry.bayesianPop * 0.2);
-
       if (cfRaw > maxCf) maxCf = cfRaw;
       if (cbfRaw > maxCbf) maxCbf = cbfRaw;
       if (behRaw > maxBeh) maxBeh = behRaw;
-
       scored.push({ book: entry.book, cfRaw, cbfRaw, behRaw });
     }
 
     const sumW = alpha + beta + gamma || 1;
     const wCf = alpha / sumW, wCbf = beta / sumW, wBeh = gamma / sumW;
 
-    const finalScored = scored.map(item => {
+    const ranked = scored.map(item => {
       const cf = item.cfRaw / maxCf;
       const cbf = item.cbfRaw / maxCbf;
       const beh = item.behRaw / maxBeh;
@@ -190,300 +242,191 @@ const ML_ENGINE = {
       return { ...item.book, cf, cbf, beh, final };
     }).sort((a, b) => b.final - a.final);
 
-    return {
-      recommendations: finalScored.slice(0, k),
-      trace: {
-        cf_active: likedTags.size > 0,
-        cf_algorithm: likedTags.size > 0 ? 'Live Item-KNN Co-Tag Affinity' : 'Bayesian Popularity Fallback',
-        cbf_active: hasProfile,
-        cbf_algorithm: hasProfile ? 'Live Browser TF-IDF Cosine (10k Index)' : 'Bayesian Prior Fallback',
-        beh_algorithm: 'Exponential Time Decay (t1/2=30d) + Momentum',
-        latency_ms: Number((performance.now() - t0).toFixed(1)),
-        top_taste_terms: this.topTermsFromCentroid(centroid, 6)
-      }
-    };
+    return ranked.slice(0, k);
   }
 };
 
 // =========================================================================
-// 0B. ACCOUNT STORAGE HELPERS
+// 3. LOCAL PERSISTENCE (AUTH, FAVOURITES, RATINGS, REVIEWS, SEARCH HISTORY)
 // =========================================================================
-function getStoredAccounts() {
-  try { return JSON.parse(localStorage.getItem('bookmind_accounts') || '{}'); } catch { return {}; }
+function activeUid() {
+  return STATE.currentUser ? Number(STATE.currentUser.user_id) : 1;
 }
-function saveStoredAccounts(acc) {
-  localStorage.setItem('bookmind_accounts', JSON.stringify(acc));
+
+function lsGet(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback)); } catch { return fallback; }
 }
-function getUserRatingsLocal(uid) {
-  try { return JSON.parse(localStorage.getItem(`bookmind_ratings_${uid}`) || '{}'); } catch { return {}; }
+function lsSet(key, val) {
+  localStorage.setItem(key, JSON.stringify(val));
 }
-function setUserRatingLocal(uid, bid, rating) {
-  const map = getUserRatingsLocal(uid);
-  map[String(bid)] = Number(rating);
-  localStorage.setItem(`bookmind_ratings_${uid}`, JSON.stringify(map));
+
+function getFavouriteIds() {
+  return new Set(lsGet(`bv_favs_${activeUid()}`, []));
+}
+function toggleLocalFav(bookId) {
+  const uid = activeUid();
+  const list = lsGet(`bv_favs_${uid}`, []);
+  const idx = list.indexOf(Number(bookId));
+  let added = false;
+  if (idx >= 0) list.splice(idx, 1);
+  else { list.unshift(Number(bookId)); added = true; }
+  lsSet(`bv_favs_${uid}`, list);
+  return added;
+}
+
+function getUserRatingsLocal() {
+  return lsGet(`bv_ratings_${activeUid()}`, {});
+}
+function saveUserRatingLocal(bookId, rating) {
+  const map = getUserRatingsLocal();
+  map[String(bookId)] = Number(rating);
+  lsSet(`bv_ratings_${activeUid()}`, map);
   return map;
 }
-function getLocalEvents() {
-  try { return JSON.parse(localStorage.getItem('bookmind_events') || '[]'); } catch { return []; }
+
+function recordRecentlyViewedLocal(bookId) {
+  const uid = activeUid();
+  const arr = lsGet(`bv_recent_${uid}`, []).filter(id => id !== Number(bookId));
+  arr.unshift(Number(bookId));
+  lsSet(`bv_recent_${uid}`, arr.slice(0, 12));
 }
-function saveLocalEvent(userId, bookId, eventType) {
+
+function recordSearchHistory(query) {
+  const q = String(query || '').trim();
+  if (!q) return;
+  const uid = activeUid();
+  const hist = lsGet(`bv_searches_${uid}`, []).filter(x => x.toLowerCase() !== q.toLowerCase());
+  hist.unshift(q);
+  lsSet(`bv_searches_${uid}`, hist.slice(0, 10));
+}
+
+function getLocalEvents() {
+  return lsGet('bv_events', []);
+}
+function saveLocalEvent(uid, bid, type) {
   const weights = { view: 1.0, click: 2.0, wishlist: 4.0, high_rating: 5.0 };
-  const events = getLocalEvents();
-  const newEv = {
-    event_id: 900000 + events.length + 1,
-    user_id: Number(userId),
-    book_id: Number(bookId),
-    event_type: eventType,
-    weight: weights[eventType] || 1.0,
+  const evs = getLocalEvents();
+  evs.unshift({
+    event_id: 900000 + evs.length + 1,
+    user_id: Number(uid),
+    book_id: Number(bid),
+    event_type: type,
+    weight: weights[type] || 1.0,
     timestamp: new Date().toISOString(),
     days_ago: 0.0,
     is_simulated: 0
-  };
-  events.unshift(newEv);
-  localStorage.setItem('bookmind_events', JSON.stringify(events.slice(0, 150)));
-  return newEv;
+  });
+  lsSet('bv_events', evs.slice(0, 150));
 }
 
 async function loadStaticJson(name) {
-  if (!STATIC_CACHE[name]) {
+  if (!CACHE[name]) {
     const res = await fetch(`static_data/${name}.json`);
-    STATIC_CACHE[name] = await res.json();
+    CACHE[name] = await res.json();
     if (name === 'catalog') {
-      STATIC_CACHE.catalogMap = new Map(STATIC_CACHE.catalog.map(b => [b.book_id, b]));
-      ML_ENGINE.buildIndex(STATIC_CACHE.catalog);
+      CACHE.catalogMap = new Map(CACHE.catalog.map(b => [b.book_id, b]));
+      ML_ENGINE.buildIndex(CACHE.catalog);
     }
   }
-  return STATIC_CACHE[name];
+  return CACHE[name];
 }
 
 // =========================================================================
-// 0C. DUAL-MODE DATA CLIENT
+// 4. UNIFIED BACKEND / STATIC EDGE DATA CLIENT
 // =========================================================================
-const DATA_CLIENT = {
+const API = {
   async init() {
-    const textEl = document.getElementById('apiHealthText');
     try {
-      const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), 1400);
-      const res = await fetch('api/health', { signal: controller.signal });
-      clearTimeout(id);
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 1400);
+      const res = await fetch('api/health', { signal: ctrl.signal });
+      clearTimeout(t);
       if (res.ok) {
         const data = await res.json();
         if (data.status === 'healthy') {
           STATE.mode = 'api';
-          textEl.textContent = `FastAPI Live • ${data.total_books.toLocaleString()} Books`;
           return;
         }
       }
-    } catch { /* fallback to static edge */ }
+    } catch { /* fallback cleanly to static edge */ }
     STATE.mode = 'static';
-    await Promise.all([loadStaticJson('trending'), loadStaticJson('users'), loadStaticJson('catalog')]);
-    textEl.textContent = `Static Edge Live • ${STATIC_CACHE.catalog.length.toLocaleString()} Books`;
+    await Promise.all([loadStaticJson('catalog'), loadStaticJson('trending'), loadStaticJson('users')]);
   },
 
-  async register(payload) {
+  async searchBooks(q = '', category = 'All Books', page = 1, limit = 8) {
+    const genreParam = category === 'All Books' ? '' : category;
     if (STATE.mode === 'api') {
-      const res = await fetch('api/auth/register', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Registration failed');
-      return data.user;
+      const res = await fetch(`api/books?q=${encodeURIComponent(q)}&genre=${encodeURIComponent(genreParam)}&page=${page}&limit=${limit}`);
+      return await res.json();
     }
-    const accounts = getStoredAccounts();
-    const uname = payload.username.trim().toLowerCase();
-    if (accounts[uname]) throw new Error('Username already exists in browser storage.');
-    const uid = 100001 + Object.keys(accounts).length;
-    const account = {
-      user_id: uid, username: uname, display_name: payload.display_name.trim(),
-      email: payload.email.trim().toLowerCase(), password: payload.password,
-      account_type: 'registered', ratings_count: payload.onboarding_books.length
+    const catalog = await loadStaticJson('catalog');
+    const qNorm = q.trim().toLowerCase();
+    const gNorm = genreParam.trim().toLowerCase();
+    const patterns = {
+      'science fiction': /(science fiction|sci fi|dystopian)/,
+      'self-development': /(self help|personal development|psychology|motivational)/,
+      'technology': /(\btechnology\b|\btech\b|computer|programming|software|engineering)/
     };
-    accounts[uname] = account;
-    saveStoredAccounts(accounts);
-    payload.onboarding_books.forEach(bid => {
-      setUserRatingLocal(uid, bid, 5.0);
-      saveLocalEvent(uid, bid, 'high_rating');
+    const gRegex = gNorm ? (patterns[gNorm] || new RegExp(gNorm)) : null;
+
+    const filtered = catalog.filter(b => {
+      const matchQ = !qNorm || b.title.toLowerCase().includes(qNorm) || b.authors.toLowerCase().includes(qNorm);
+      const matchG = !gRegex || gRegex.test((b.top_tags || '').toLowerCase());
+      return matchQ && matchG;
     });
-    return account;
+    const start = (page - 1) * limit;
+    return { total: filtered.length, page, limit, books: filtered.slice(start, start + limit) };
   },
 
-  async login(payload) {
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/auth/login', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Login failed');
-      return data.user;
-    }
-    if (payload.reader_id) {
-      return {
-        user_id: Number(payload.reader_id),
-        username: `reader_${payload.reader_id}`,
-        display_name: `Goodbooks Reader #${payload.reader_id}`,
-        account_type: 'dataset_reader'
-      };
-    }
-    const accounts = getStoredAccounts();
-    const ident = (payload.identifier || '').trim().toLowerCase();
-    const found = Object.values(accounts).find(a => a.username === ident || a.email === ident);
-    if (!found || found.password !== payload.password) throw new Error('Invalid username/email or password.');
-    return found;
-  },
-
-  async submitRating(userId, bookId, rating) {
-    setUserRatingLocal(userId, bookId, rating);
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/ratings', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, book_id: bookId, rating })
-      });
-      return await res.json();
-    }
-    saveLocalEvent(userId, bookId, rating >= 4 ? 'high_rating' : 'click');
-    return { status: 'saved', user_id: userId, book_id: bookId, rating };
-  },
-
-  async getTrending(k = 5) {
-    if (STATE.mode === 'api') {
-      const res = await fetch(`api/trending?k=${k}`);
-      return await res.json();
-    }
-    const base = await loadStaticJson('trending');
-    const boostMap = {};
-    getLocalEvents().forEach(e => { boostMap[e.book_id] = (boostMap[e.book_id] || 0) + e.weight; });
-    const list = base.trending_books.map(b => ({
-      ...b, trending_score: (b.trending_score || 0) + (boostMap[b.book_id] || 0)
-    })).sort((a, b) => b.trending_score - a.trending_score);
-    return { k, trending_books: list.slice(0, k) };
-  },
-
-  async getSampleUsers() {
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/users/samples');
-      return await res.json();
-    }
-    return await loadStaticJson('users');
-  },
-
-  async getUserHistory(userId) {
-    if (STATE.mode === 'api') {
-      const res = await fetch(`api/users/${userId}/history`);
-      return await res.json();
-    }
-    await loadStaticJson('catalog');
-    const data = await loadStaticJson('users');
-    const u = data.users.find(x => x.user_id === Number(userId));
-    const localRated = getUserRatingsLocal(userId);
-    const localRatingRows = Object.entries(localRated).map(([bidStr, rating]) => {
-      const b = STATIC_CACHE.catalogMap.get(Number(bidStr));
-      return b ? { ...b, rating } : null;
-    }).filter(Boolean).reverse();
-
-    const localEvs = getLocalEvents()
-      .filter(e => e.user_id === Number(userId))
-      .map(e => ({ ...e, title: STATIC_CACHE.catalogMap?.get(e.book_id)?.title || `Book #${e.book_id}` }));
-
-    const baseRatings = u ? u.ratings : [];
-    const baseEvents = u ? u.recent_events : [];
-    return {
-      user_id: userId,
-      total_rated: (u ? u.total_rated : 0) + localRatingRows.length,
-      ratings: [...localRatingRows, ...baseRatings].slice(0, 15),
-      recent_events: [...localEvs, ...baseEvents].slice(0, 15)
+  async getRecommendations(userId, mode = 'best', k = 8) {
+    const weightsByMode = {
+      best: STATE.weights,
+      similar: { alpha: 0.15, beta: 0.75, gamma: 0.10 },
+      popular: { alpha: 0.80, beta: 0.05, gamma: 0.15 }
     };
-  },
+    const w = weightsByMode[mode] || STATE.weights;
 
-  async getUserRecommendations(userId, k, alpha, beta, gamma) {
     if (STATE.mode === 'api') {
-      const res = await fetch(`api/recommendations/user/${userId}?k=${k}&alpha=${alpha}&beta=${beta}&gamma=${gamma}`);
+      const res = await fetch(`api/recommendations/user/${userId}?k=${k}&alpha=${w.alpha}&beta=${w.beta}&gamma=${w.gamma}`);
       return await res.json();
     }
     await loadStaticJson('catalog');
-    const [data, trendData] = await Promise.all([loadStaticJson('users'), loadStaticJson('trending')]);
-    const u = data.users.find(x => x.user_id === Number(userId));
-    const localRatings = getUserRatingsLocal(userId);
+    const [usersData, trendData] = await Promise.all([loadStaticJson('users'), loadStaticJson('trending')]);
+    const u = usersData.users.find(x => x.user_id === Number(userId));
+    const localRatings = getUserRatingsLocal();
     const localEvs = getLocalEvents().filter(e => e.user_id === Number(userId));
 
-    // If custom user or reader not in precomputed top-9 snapshot -> run LIVE ML_ENGINE across all 10k books!
     if (!u || Object.keys(localRatings).length > 0) {
-      const combinedRated = { ...localRatings };
-      if (u) u.ratings.forEach(r => { combinedRated[String(r.book_id)] = r.rating; });
+      const merged = { ...localRatings };
+      if (u) u.ratings.forEach(r => { merged[String(r.book_id)] = r.rating; });
       const trendMap = new Map(trendData.trending_books.map(b => [b.book_id, b.trending_score]));
-      const mlOut = ML_ENGINE.scoreCustomUser(combinedRated, localEvs, trendMap, alpha, beta, gamma, k);
-      return { user_id: userId, k, algorithm_trace: mlOut.trace, recommendations: mlOut.recommendations };
+      const recs = ML_ENGINE.scoreCustomUser(merged, localEvs, trendMap, w.alpha, w.beta, w.gamma, k);
+      return { user_id: userId, recommendations: recs };
     }
 
-    // Precomputed SVD + CBF + BEH candidate mix for instant demo readers
-    const t0 = performance.now();
-    const sum = alpha + beta + gamma || 1;
-    const wCf = alpha / sum, wCbf = beta / sum, wBeh = gamma / sum;
-    const localBoosts = {};
-    localEvs.forEach(e => { localBoosts[e.book_id] = (localBoosts[e.book_id] || 0) + 0.08 * e.weight; });
-
-    const scored = u.candidates.map(c => {
-      const behAdj = Math.min(1.0, c.beh + (localBoosts[c.book_id] || 0));
-      const final = (wCf * c.cf) + (wCbf * c.cbf) + (wBeh * behAdj);
-      return { ...c, beh: behAdj, final };
-    }).sort((a, b) => b.final - a.final);
-
-    return {
-      user_id: userId,
-      k,
-      algorithm_trace: {
-        cf_active: true,
-        cf_algorithm: 'Truncated SVD (50 latent factors)',
-        cbf_active: true,
-        cbf_algorithm: 'TF-IDF Cosine Centroid (6,960 vocab)',
-        beh_algorithm: 'Exponential Time Decay (t1/2=30d) + Momentum',
-        latency_ms: Number((performance.now() - t0).toFixed(1)),
-        top_taste_terms: u.top_genres || []
-      },
-      recommendations: scored.slice(0, k)
-    };
+    const sum = w.alpha + w.beta + w.gamma || 1;
+    const wCf = w.alpha / sum, wCbf = w.beta / sum, wBeh = w.gamma / sum;
+    const scored = u.candidates.map(c => ({
+      ...c,
+      final: (wCf * c.cf) + (wCbf * c.cbf) + (wBeh * c.beh)
+    })).sort((a, b) => b.final - a.final);
+    return { user_id: userId, recommendations: scored.slice(0, k) };
   },
 
-  async getGatewayBooks() {
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/books/gateway');
-      return await res.json();
-    }
-    const gw = await loadStaticJson('gateway');
-    return { books: gw.books };
-  },
-
-  async getColdStartRecommendations(bookIds, k = 10, beta = 0.65, gamma = 0.35) {
+  async getColdStart(bookIds, k = 8) {
     if (STATE.mode === 'api') {
       const res = await fetch('api/recommendations/cold-start', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ book_ids: bookIds, k, beta, gamma })
+        body: JSON.stringify({ book_ids: bookIds, k, beta: 0.65, gamma: 0.35 })
       });
       return await res.json();
     }
     await loadStaticJson('catalog');
     const trendData = await loadStaticJson('trending');
     const ratedMap = {};
-    bookIds.forEach(bid => { ratedMap[String(bid)] = 5.0; });
+    bookIds.forEach(id => { ratedMap[String(id)] = 5.0; });
     const trendMap = new Map(trendData.trending_books.map(b => [b.book_id, b.trending_score]));
-    const mlOut = ML_ENGINE.scoreCustomUser(ratedMap, [], trendMap, 0.0, beta, gamma, k);
-    return { onboarding_books: bookIds, k, recommendations: mlOut.recommendations };
-  },
-
-  async searchBooks(q, genre, limit = 12) {
-    if (STATE.mode === 'api') {
-      const res = await fetch(`api/books?q=${encodeURIComponent(q)}&genre=${encodeURIComponent(genre)}&limit=${limit}`);
-      return await res.json();
-    }
-    const catalog = await loadStaticJson('catalog');
-    const qNorm = (q || '').trim().toLowerCase();
-    const gNorm = (genre || 'all').trim().toLowerCase();
-    const filtered = catalog.filter(b => {
-      const matchQ = !qNorm || b.title.toLowerCase().includes(qNorm) || b.authors.toLowerCase().includes(qNorm);
-      const matchG = gNorm === 'all' || (b.top_tags || '').toLowerCase().includes(gNorm);
-      return matchQ && matchG;
-    });
-    return { total: filtered.length, books: filtered.slice(0, limit) };
+    return { recommendations: ML_ENGINE.scoreCustomUser(ratedMap, [], trendMap, 0.0, 0.65, 0.35, k) };
   },
 
   async getBookDetails(bookId) {
@@ -492,47 +435,155 @@ const DATA_CLIENT = {
       return await res.json();
     }
     await Promise.all([loadStaticJson('catalog'), loadStaticJson('twins')]);
-    const book = STATIC_CACHE.catalogMap.get(Number(bookId));
-    const entry = STATIC_CACHE.twins[String(bookId)];
+    const book = CACHE.catalogMap.get(Number(bookId));
+    const entry = CACHE.twins[String(bookId)];
     const mapPairs = (pairs) => (pairs || []).map(([bid, sim]) => {
-      const item = STATIC_CACHE.catalogMap.get(bid);
+      const item = CACHE.catalogMap.get(bid);
       return item ? { ...item, similarity: sim } : null;
     }).filter(Boolean);
 
+    let cfList = [], cbfList = [];
     if (entry) {
-      return { book, collaborative_similar_books: mapPairs(entry.cf), content_similar_books: mapPairs(entry.cbf) };
+      cfList = mapPairs(entry.cf);
+      cbfList = mapPairs(entry.cbf);
+    } else {
+      const targetEntry = ML_ENGINE.bookVecMap.get(Number(bookId));
+      const scored = [];
+      if (targetEntry) {
+        for (const cand of ML_ENGINE.bookVectors) {
+          if (cand.book.book_id === book.book_id) continue;
+          let sim = 0;
+          targetEntry.vec.forEach((val, t) => { const cv = cand.vec.get(t); if (cv) sim += val * cv; });
+          if (sim > 0.08) scored.push({ ...cand.book, similarity: Number(sim.toFixed(3)) });
+        }
+        scored.sort((a, b) => b.similarity - a.similarity);
+      }
+      cfList = scored.slice(0, 4);
+      cbfList = scored.slice(0, 4);
     }
 
-    // Dynamic TF-IDF Cosine Twin Search across all 10k books!
-    const targetEntry = ML_ENGINE.bookVecMap.get(Number(bookId));
-    const scored = [];
-    if (targetEntry) {
-      for (const cand of ML_ENGINE.bookVectors) {
-        if (cand.book.book_id === book.book_id) continue;
-        let sim = 0;
-        targetEntry.vec.forEach((w, t) => { const cw = cand.vec.get(t); if (cw) sim += w * cw; });
-        if (sim > 0.08) scored.push({ ...cand.book, similarity: Number(sim.toFixed(3)) });
-      }
-      scored.sort((a, b) => b.similarity - a.similarity);
+    const reviews = lsGet(`bv_reviews_${bookId}`, []);
+    return { book, rating_histogram: null, reviews, collaborative_similar_books: cfList, content_similar_books: cbfList };
+  },
+
+  async getUserHistory(userId) {
+    if (STATE.mode === 'api') {
+      const res = await fetch(`api/users/${userId}/history`);
+      return await res.json();
     }
-    return { book, collaborative_similar_books: scored.slice(0, 4), content_similar_books: scored.slice(0, 4) };
+    await loadStaticJson('catalog');
+    const usersData = await loadStaticJson('users');
+    const u = usersData.users.find(x => x.user_id === Number(userId));
+    const localRated = getUserRatingsLocal();
+    const localRatingRows = Object.entries(localRated).map(([bidStr, rating]) => {
+      const b = CACHE.catalogMap.get(Number(bidStr));
+      return b ? { ...b, rating } : null;
+    }).filter(Boolean).reverse();
+    const favBooks = Array.from(getFavouriteIds()).map(bid => CACHE.catalogMap.get(bid)).filter(Boolean);
+    const recentBooks = lsGet(`bv_recent_${userId}`, []).map(bid => CACHE.catalogMap.get(bid)).filter(Boolean);
+    return {
+      user_id: userId,
+      ratings: [...localRatingRows, ...(u ? u.ratings : [])],
+      favorites: favBooks,
+      recently_viewed: recentBooks,
+      recent_events: getLocalEvents().filter(e => e.user_id === Number(userId))
+    };
   },
 
   async logEvent(userId, bookId, eventType) {
+    saveLocalEvent(userId, bookId, eventType);
     if (STATE.mode === 'api') {
-      const res = await fetch('api/events', {
+      await fetch('api/events', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: userId, book_id: bookId, event_type: eventType })
       });
+    }
+  },
+
+  async submitRating(userId, bookId, rating) {
+    saveUserRatingLocal(bookId, rating);
+    if (STATE.mode === 'api') {
+      await fetch('api/ratings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, book_id: bookId, rating })
+      });
+    } else {
+      saveLocalEvent(userId, bookId, rating >= 4 ? 'high_rating' : 'click');
+    }
+  },
+
+  async submitReview(userId, bookId, authorName, rating, comment) {
+    saveUserRatingLocal(bookId, rating);
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/reviews', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, book_id: bookId, author_name: authorName, rating, comment })
+      });
       return await res.json();
     }
-    const ev = saveLocalEvent(userId, bookId, eventType);
-    const tr = await this.getTrending(20);
-    const match = tr.trending_books.find(b => b.book_id === Number(bookId));
-    return {
-      status: 'success', event_id: ev.event_id, user_id: userId, book_id: bookId,
-      event_type: eventType, new_trending_score: Number((match?.trending_score || ev.weight).toFixed(2))
+    const rev = {
+      review_id: Date.now(), user_id: userId, book_id: bookId,
+      author_name: authorName, rating, comment,
+      created_at: new Date().toLocaleDateString()
     };
+    const list = lsGet(`bv_reviews_${bookId}`, []);
+    list.unshift(rev);
+    lsSet(`bv_reviews_${bookId}`, list);
+    return { status: 'published', review: rev };
+  },
+
+  async register(payload) {
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/auth/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Could not create account.');
+      return data.user;
+    }
+    const accounts = lsGet('bv_accounts', {});
+    const uname = payload.username.trim().toLowerCase();
+    if (accounts[uname]) throw new Error('Username already exists.');
+    const uid = 100001 + Object.keys(accounts).length;
+    const acc = {
+      user_id: uid, username: uname, display_name: payload.display_name.trim(),
+      email: payload.email.trim().toLowerCase(), password: payload.password, account_type: 'registered'
+    };
+    accounts[uname] = acc;
+    lsSet('bv_accounts', accounts);
+    const favList = lsGet(`bv_favs_${uid}`, []);
+    payload.onboarding_books.forEach(bid => {
+      if (!favList.includes(bid)) favList.push(bid);
+      const rMap = lsGet(`bv_ratings_${uid}`, {});
+      rMap[String(bid)] = 5;
+      lsSet(`bv_ratings_${uid}`, rMap);
+    });
+    lsSet(`bv_favs_${uid}`, favList);
+    return acc;
+  },
+
+  async login(payload) {
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Invalid login credentials.');
+      return data.user;
+    }
+    if (payload.reader_id) {
+      return {
+        user_id: Number(payload.reader_id),
+        username: `reader_${payload.reader_id}`,
+        display_name: `Reader #${payload.reader_id}`,
+        account_type: 'dataset_reader'
+      };
+    }
+    const accounts = lsGet('bv_accounts', {});
+    const ident = (payload.identifier || '').trim().toLowerCase();
+    const found = Object.values(accounts).find(a => a.username === ident || a.email === ident);
+    if (!found || found.password !== payload.password) throw new Error('Invalid username/email or password.');
+    return found;
   },
 
   async getMetrics() {
@@ -541,673 +592,701 @@ const DATA_CLIENT = {
       return await res.json();
     }
     return await loadStaticJson('metrics');
+  },
+
+  async getGatewayBooks() {
+    if (STATE.mode === 'api') {
+      const res = await fetch('api/books/gateway');
+      return await res.json();
+    }
+    return await loadStaticJson('gateway');
   }
 };
 
 // =========================================================================
-// 1. PRODUCT AUTH MODAL & SESSION MANAGEMENT
+// 5. FRIENDLY EXPLANATIONS & BOOK CARD RENDERING
 // =========================================================================
-function setActiveSession(userObj) {
-  STATE.activeAccount = userObj;
-  STATE.currentUserId = Number(userObj.user_id);
-  localStorage.setItem('bookmind_session', JSON.stringify(userObj));
-  updateAuthUI();
-  loadSampleUsersDropdown();
+function computeFriendlyReason(book, mode = 'best') {
+  if (book.reason && mode === 'best') return book.reason;
+  const genre = extractPrimaryGenre(book.top_tags).toLowerCase();
+  if (mode === 'similar') return `Because you enjoy ${genre}.`;
+  if (mode === 'popular') return `Popular with readers who love ${genre}.`;
+  const cf = Number(book.cf || 0), cbf = Number(book.cbf || 0), beh = Number(book.beh || 0);
+  if (cbf >= cf && cbf >= beh && cbf > 0.15) return `Because you enjoy ${genre}.`;
+  if (beh > cf && beh > cbf) return 'Based on your recent reading activity.';
+  return 'Readers with similar interests enjoyed this book.';
 }
 
-function updateAuthUI() {
-  const navText = document.getElementById('authNavText');
-  const banner = document.getElementById('activeSessionBanner');
-  if (STATE.activeAccount) {
-    const label = STATE.activeAccount.display_name || STATE.activeAccount.username;
-    navText.textContent = label.length > 18 ? label.slice(0, 16) + '..' : label;
-    if (banner) {
-      banner.style.display = 'flex';
-      banner.innerHTML = `
-        <div>
-          <strong>Signed in as ${label}</strong>
-          <div style="font-size:0.76rem; color:#94A3B8;">User ID #${STATE.activeAccount.user_id} • ${STATE.activeAccount.account_type === 'registered' ? 'Personal ML Profile' : 'Goodbooks Dataset Reader'}</div>
-        </div>
-        <button type="button" class="btn-glass-sm" onclick="signOut()">Sign Out</button>
-      `;
-    }
-  } else {
-    navText.textContent = 'Sign In / Join';
-    if (banner) banner.style.display = 'none';
-  }
-}
-
-function signOut() {
-  STATE.activeAccount = null;
-  STATE.currentUserId = 1;
-  localStorage.removeItem('bookmind_session');
-  updateAuthUI();
-  loadSampleUsersDropdown();
-  showToast('Signed out. Switched back to Demo Reader #1.');
-  closeAuthModal();
-  if (STATE.currentView === 'mixer') loadMixerRecommendations();
-}
-
-function openAuthModal() {
-  updateAuthUI();
-  document.getElementById('authModal').classList.add('open');
-}
-
-function closeAuthModal() {
-  document.getElementById('authModal').classList.remove('open');
-}
-
-function switchAuthTab(tab) {
-  ['register', 'login', 'demo'].forEach(t => {
-    document.getElementById(`${t}Form`).style.display = t === tab ? 'block' : 'none';
-    document.getElementById(`tab${t.charAt(0).toUpperCase() + t.slice(1)}Btn`).classList.toggle('active', t === tab);
-  });
-}
-
-document.querySelectorAll('#regStarterChips .chip-btn').forEach(btn => {
-  btn.addEventListener('click', () => btn.classList.toggle('active'));
-});
-
-async function handleRegister(e) {
-  e.preventDefault();
-  const starterIds = Array.from(document.querySelectorAll('#regStarterChips .chip-btn.active')).map(b => Number(b.dataset.bid));
-  try {
-    const user = await DATA_CLIENT.register({
-      display_name: document.getElementById('regName').value,
-      username: document.getElementById('regUsername').value,
-      email: document.getElementById('regEmail').value,
-      password: document.getElementById('regPassword').value,
-      onboarding_books: starterIds
-    });
-    setActiveSession(user);
-    closeAuthModal();
-    showToast(`Welcome ${user.display_name}! Live TF-IDF & Hybrid profile ready.`);
-    switchView('mixer');
-  } catch (err) {
-    showToast(`⚠️ ${err.message}`);
-  }
-}
-
-async function handleLogin(e) {
-  e.preventDefault();
-  try {
-    const user = await DATA_CLIENT.login({
-      identifier: document.getElementById('loginIdentifier').value,
-      password: document.getElementById('loginPassword').value
-    });
-    setActiveSession(user);
-    closeAuthModal();
-    showToast(`Welcome back, ${user.display_name || user.username}!`);
-    switchView('mixer');
-  } catch (err) {
-    showToast(`⚠️ ${err.message}`);
-  }
-}
-
-async function handleDemoLogin() {
-  const rid = Number(document.getElementById('demoReaderIdInput').value || 1);
-  await quickDemoLogin(rid);
-}
-
-async function quickDemoLogin(rid) {
-  try {
-    const user = await DATA_CLIENT.login({ reader_id: rid });
-    setActiveSession(user);
-    closeAuthModal();
-    showToast(`Loaded ${user.display_name}!`);
-    switchView('mixer');
-  } catch (err) {
-    showToast(`⚠️ ${err.message}`);
-  }
-}
-
-// =========================================================================
-// 2. NEURAL CONSTELLATION CANVAS & NAVIGATION
-// =========================================================================
-function initNeuralCanvas() {
-  const canvas = document.getElementById('neuralCanvas');
-  const ctx = canvas.getContext('2d');
-  let width, height, particles;
-  const mouse = { x: null, y: null, radius: 150 };
-  const colors = ['rgba(99, 102, 241, 0.6)', 'rgba(16, 185, 129, 0.55)', 'rgba(245, 158, 11, 0.5)'];
-
-  function resize() { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; }
-  function createParticles() {
-    const count = Math.min(75, Math.floor((width * height) / 20000));
-    particles = Array.from({ length: count }, (_, i) => ({
-      x: Math.random() * width, y: Math.random() * height,
-      vx: (Math.random() - 0.5) * 0.55, vy: (Math.random() - 0.5) * 0.55,
-      r: Math.random() * 2.2 + 1.2, color: colors[i % colors.length]
-    }));
-  }
-  window.addEventListener('resize', () => { resize(); createParticles(); });
-  window.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
-
-  function animate() {
-    ctx.clearRect(0, 0, width, height);
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      p.x += p.vx; p.y += p.vy;
-      if (p.x < 0 || p.x > width) p.vx *= -1;
-      if (p.y < 0 || p.y > height) p.vy *= -1;
-      if (mouse.x !== null) {
-        const dx = p.x - mouse.x, dy = p.y - mouse.y, dist = Math.hypot(dx, dy);
-        if (dist < mouse.radius) {
-          const force = (mouse.radius - dist) / mouse.radius;
-          p.x += (dx / dist) * force * 1.4; p.y += (dy / dist) * force * 1.4;
-        }
-      }
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fillStyle = p.color; ctx.fill();
-      for (let j = i + 1; j < particles.length; j++) {
-        const q = particles[j], dist = Math.hypot(p.x - q.x, p.y - q.y);
-        if (dist < 130) {
-          ctx.beginPath(); ctx.strokeStyle = `rgba(148, 163, 184, ${(1 - dist / 130) * 0.14})`;
-          ctx.lineWidth = 1; ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
-        }
-      }
-    }
-    requestAnimationFrame(animate);
-  }
-  resize(); createParticles(); animate();
-}
-
-function switchView(viewName) {
-  STATE.currentView = viewName;
-  document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
-  document.getElementById(`view-${viewName}`).classList.add('active');
-  document.querySelectorAll('.nav-pill').forEach(btn => btn.classList.toggle('active', btn.dataset.view === viewName));
-
-  if (viewName === 'mixer') loadMixerRecommendations();
-  if (viewName === 'coldstart' && STATE.gatewayBooks.length === 0) loadGatewayBooks();
-  if (viewName === 'explorer') runCatalogSearch();
-  if (viewName === 'telemetry') drawDecayCurve(0);
-  if (viewName === 'benchmarks') loadMetrics();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-document.querySelectorAll('.nav-pill').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.view)));
-
-// =========================================================================
-// 3. 3D TILT BOOK CARDS
-// =========================================================================
-function getCoverUrl(book) {
-  const url = (book.image_url || '').trim();
-  return (!url || url.includes('nophoto')) ? `https://picsum.photos/seed/${book.book_id}/240/340` : url;
-}
-
-function attachCardTilt(card) {
-  card.addEventListener('mousemove', (e) => {
-    if (window.innerWidth < 768) return;
-    const rect = card.getBoundingClientRect();
-    const x = e.clientX - rect.left, y = e.clientY - rect.top;
-    const rotateY = ((x / rect.width) - 0.5) * 14, rotateX = ((0.5 - (y / rect.height)) * 12);
-    card.style.transform = `perspective(900px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`;
-    const glare = card.querySelector('.card-glare');
-    if (glare) glare.style.background = `radial-gradient(circle at ${(x / rect.width) * 100}% ${(y / rect.height) * 100}%, rgba(255,255,255,0.18), transparent 65%)`;
-  });
-  card.addEventListener('mouseleave', () => { card.style.transform = 'perspective(900px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)'; });
-}
-
-function createBookCardElement(book, idx) {
-  const card = document.createElement('div');
-  card.className = 'book-card-3d';
-  card.style.animationDelay = `${Math.min(idx * 45, 450)}ms`;
-
-  const tags = (book.top_tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 3);
-  const scoreLabel = book.final !== undefined
-    ? `${(book.final * 100).toFixed(0)}% Match`
-    : (book.trending_score !== undefined ? `🔥 ${Number(book.trending_score).toFixed(0)}` : `★ ${Number(book.average_rating || 0).toFixed(2)}`);
-
-  const hasSignals = book.cf !== undefined && book.cbf !== undefined && book.beh !== undefined;
-  const cfPct = hasSignals ? Math.round(book.cf * 100) : 0;
-  const cbfPct = hasSignals ? Math.round(book.cbf * 100) : 0;
-  const behPct = hasSignals ? Math.round(book.beh * 100) : 0;
-
-  card.innerHTML = `
-    <div class="card-glare"></div>
-    <div>
-      <div class="cover-wrap">
-        <span class="rank-pill">#${idx + 1}</span>
-        <span class="score-ring-badge">${scoreLabel}</span>
-        <img src="${getCoverUrl(book)}" alt="${book.title}" loading="lazy"
-             onerror="this.src='https://picsum.photos/seed/${book.book_id}/240/340';" />
-      </div>
-      <div class="book-card-title" title="${book.title}">${book.title}</div>
-      <div class="book-card-author">${book.authors || 'Unknown Author'} • ★ ${Number(book.average_rating || 0).toFixed(1)}</div>
-      <div class="card-tags-row">${tags.map(t => `<span class="mini-tag">${t}</span>`).join('')}</div>
-      ${hasSignals ? `
-        <div class="signal-mini-bars">
-          <div class="sig-row"><span>CF</span><div class="sig-track"><div class="sig-fill cf" style="width:${cfPct}%"></div></div><span>${cfPct}%</span></div>
-          <div class="sig-row"><span>CBF</span><div class="sig-track"><div class="sig-fill cbf" style="width:${cbfPct}%"></div></div><span>${cbfPct}%</span></div>
-          <div class="sig-row"><span>BEH</span><div class="sig-track"><div class="sig-fill beh" style="width:${behPct}%"></div></div><span>${behPct}%</span></div>
-        </div>
-      ` : ''}
+function renderSkeletons(container, count = 8) {
+  container.innerHTML = Array.from({ length: count }, () => `
+    <div class="bv-skeleton-card">
+      <div class="bv-skel-box"></div>
+      <div class="bv-skel-line" style="width: 85%"></div>
+      <div class="bv-skel-line" style="width: 55%"></div>
     </div>
-    <div class="card-actions">
-      <button class="act-btn view-btn" title="Log View (+1)">👁️ View</button>
-      <button class="act-btn like like-btn" title="Log Wishlist (+4)">❤️ Like</button>
-      <button class="act-btn inspect-btn" title="Rate &amp; Inspect Twins">★/🔍</button>
+  `).join('');
+}
+
+function buildBookCard(book, options = {}) {
+  const favSet = getFavouriteIds();
+  const isFav = favSet.has(Number(book.book_id));
+  const genre = extractPrimaryGenre(book.top_tags);
+  const coverUrl = getBookCoverUrl(book);
+  const fallbackUri = makeTypographicCover(book);
+
+  const card = document.createElement('article');
+  card.className = 'bv-book-card';
+  card.innerHTML = `
+    <div>
+      <div class="bv-cover-box" onclick="openBookDetails(${book.book_id})">
+        <img src="${coverUrl}" alt="${escapeHtml(book.title)}" loading="lazy"
+             onerror="this.onerror=null; this.src='${fallbackUri}';" />
+        <button class="bv-fav-btn ${isFav ? 'active' : ''}" type="button"
+                aria-label="Toggle favourite" title="${isFav ? 'Remove from favourites' : 'Add to favourites'}">
+          ${isFav ? '♥' : '♡'}
+        </button>
+      </div>
+      <div class="bv-card-meta-top">
+        <span class="bv-genre-badge">${escapeHtml(genre)}</span>
+        <span class="bv-rating-chip">★ ${Number(book.average_rating || 0).toFixed(2)}</span>
+      </div>
+      <h3 class="bv-book-title" onclick="openBookDetails(${book.book_id})">${escapeHtml(book.title)}</h3>
+      <p class="bv-book-author">${escapeHtml(book.authors || 'Unknown Author')}</p>
+      ${options.showReason ? `<div class="bv-reason-note">${escapeHtml(computeFriendlyReason(book, options.recMode))}</div>` : ''}
+    </div>
+    <div class="bv-card-footer">
+      <button type="button" class="bv-details-btn" onclick="openBookDetails(${book.book_id})">View Details</button>
     </div>
   `;
 
-  card.querySelector('.view-btn').addEventListener('click', (e) => { e.stopPropagation(); emitQuickEvent(STATE.currentUserId, book.book_id, 'view', book.title); });
-  card.querySelector('.like-btn').addEventListener('click', (e) => { e.stopPropagation(); emitQuickEvent(STATE.currentUserId, book.book_id, 'wishlist', book.title); });
-  card.querySelector('.inspect-btn').addEventListener('click', (e) => { e.stopPropagation(); openBookDrawer(book); });
-  card.addEventListener('click', () => openBookDrawer(book));
+  card.querySelector('.bv-fav-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    handleToggleFavourite(book, e.currentTarget);
+  });
 
-  attachCardTilt(card);
   return card;
 }
 
-// =========================================================================
-// 4. TRENDING & HYBRID MIXER
-// =========================================================================
-async function loadTrending() {
-  const grid = document.getElementById('homeTrendingGrid');
-  grid.innerHTML = '<div class="section-sub">Loading live momentum...</div>';
-  const data = await DATA_CLIENT.getTrending(5);
-  grid.innerHTML = '';
-  data.trending_books.forEach((b, i) => grid.appendChild(createBookCardElement(b, i)));
+async function handleToggleFavourite(book, btnEl) {
+  const added = toggleLocalFav(book.book_id);
+  if (btnEl) {
+    btnEl.classList.toggle('active', added);
+    btnEl.textContent = added ? '♥' : '♡';
+  }
+  await API.logEvent(activeUid(), book.book_id, 'wishlist');
+  showToast(added ? `Added "${book.title.slice(0, 26)}..." to favourites.` : 'Removed from favourites.');
+  if (STATE.currentView === 'dashboard') loadDashboard();
 }
 
-async function loadSampleUsersDropdown() {
-  const select = document.getElementById('userSelect');
-  const data = await DATA_CLIENT.getSampleUsers();
-  let html = '';
-  if (STATE.activeAccount && STATE.activeAccount.account_type === 'registered') {
-    html += `<option value="${STATE.activeAccount.user_id}" selected>👤 ${STATE.activeAccount.display_name} (My Account)</option>`;
-  } else if (STATE.activeAccount && !data.users.some(u => u.user_id === STATE.activeAccount.user_id)) {
-    html += `<option value="${STATE.activeAccount.user_id}" selected>📚 Reader #${STATE.activeAccount.user_id}</option>`;
+// =========================================================================
+// 6. NAVIGATION, THEME & MODALS
+// =========================================================================
+function navigate(view) {
+  if (view === 'dashboard' && !STATE.currentUser) {
+    openAuthModal('login');
+    showToast('Please login to view your personal dashboard.');
+    return;
   }
-  html += data.users.map(u => `
-    <option value="${u.user_id}" ${STATE.currentUserId === u.user_id ? 'selected' : ''}>
-      Reader #${u.user_id} (${u.ratings_count} books • ★${u.avg_rating})
-    </option>
-  `).join('');
-  select.innerHTML = html;
+  STATE.previousView = STATE.currentView;
+  STATE.currentView = view;
 
-  const chosen = data.users.find(x => x.user_id === STATE.currentUserId);
-  if (STATE.activeAccount && STATE.activeAccount.account_type === 'registered') {
-    const cnt = Object.keys(getUserRatingsLocal(STATE.currentUserId)).length;
-    document.getElementById('userStatsMini').innerHTML = `Signed in as <strong>${STATE.activeAccount.display_name}</strong> • <strong>${cnt}</strong> personal ratings`;
-  } else if (chosen) {
-    updateUserMiniStats(chosen);
+  document.querySelectorAll('.bv-view').forEach(v => v.classList.remove('active'));
+  const target = document.getElementById(`view-${view}`);
+  if (target) target.classList.add('active');
+
+  document.querySelectorAll('.bv-nav-link').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.nav === view);
+  });
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+
+  if (view === 'explore') runExploreSearch(1);
+  if (view === 'recommendations') { loadStarterDeck(); loadRecPage(); }
+  if (view === 'dashboard') loadDashboard();
+  if (view === 'insights') loadInsightsPage();
+}
+
+function scrollToSection(sectionId) {
+  if (STATE.currentView !== 'home') {
+    navigate('home');
+    setTimeout(() => {
+      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+    }, 80);
+  } else {
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
   }
 }
 
-document.getElementById('userSelect').addEventListener('change', (e) => {
-  STATE.currentUserId = Number(e.target.value);
-  loadSampleUsersDropdown();
-  loadMixerRecommendations();
+function goBackFromDetails() {
+  const backTarget = ['home', 'explore', 'recommendations', 'dashboard'].includes(STATE.previousView)
+    ? STATE.previousView : 'explore';
+  navigate(backTarget);
+}
+
+function toggleMobileMenu() {
+  document.getElementById('mobileMenu').classList.toggle('open');
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  html.setAttribute('data-theme', next);
+  document.getElementById('themeIcon').textContent = next === 'dark' ? '☀️' : '🌙';
+  localStorage.setItem('bv_theme', next);
+}
+
+function openQuickSearch() {
+  document.getElementById('quickSearchOverlay').classList.add('open');
+  setTimeout(() => document.getElementById('quickSearchInput').focus(), 50);
+}
+function closeQuickSearch() {
+  document.getElementById('quickSearchOverlay').classList.remove('open');
+}
+function submitQuickSearch() {
+  const q = document.getElementById('quickSearchInput').value.trim();
+  closeQuickSearch();
+  if (q) {
+    recordSearchHistory(q);
+    document.getElementById('exploreSearchInput').value = q;
+  }
+  navigate('explore');
+}
+document.getElementById('quickSearchInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') submitQuickSearch();
 });
 
-function updateUserMiniStats(u) {
-  if (!u) return;
-  const genres = u.top_genres.length ? u.top_genres.join(', ') : 'diverse fiction';
-  document.getElementById('userStatsMini').innerHTML = `<strong>${u.ratings_count}</strong> verified ratings • Affinities: <em>${genres}</em>`;
-}
-
-function updateBlendVisuals() {
-  const sum = STATE.alpha + STATE.beta + STATE.gamma || 1;
-  const pCf = Math.round((STATE.alpha / sum) * 100);
-  const pCbf = Math.round((STATE.beta / sum) * 100);
-  const pBeh = 100 - pCf - pCbf;
-
-  document.getElementById('alphaReadout').textContent = STATE.alpha.toFixed(2);
-  document.getElementById('betaReadout').textContent = STATE.beta.toFixed(2);
-  document.getElementById('gammaReadout').textContent = STATE.gamma.toFixed(2);
-  document.getElementById('kReadout').textContent = STATE.k;
-
-  document.getElementById('ratioCf').style.width = `${pCf}%`;
-  document.getElementById('ratioCbf').style.width = `${pCbf}%`;
-  document.getElementById('ratioBeh').style.width = `${pBeh}%`;
-
-  document.getElementById('legCf').textContent = `CF ${pCf}%`;
-  document.getElementById('legCbf').textContent = `CBF ${pCbf}%`;
-  document.getElementById('legBeh').textContent = `BEH ${pBeh}%`;
-}
-
-function applyPreset(a, b, g, el) {
-  STATE.alpha = a; STATE.beta = b; STATE.gamma = g;
-  document.getElementById('alphaSlider').value = a;
-  document.getElementById('betaSlider').value = b;
-  document.getElementById('gammaSlider').value = g;
-  document.querySelectorAll('.preset-chips .chip-btn').forEach(c => c.classList.remove('active'));
-  if (el) el.classList.add('active');
-  updateBlendVisuals();
-  loadMixerRecommendations();
-}
-
-['alphaSlider', 'betaSlider', 'gammaSlider', 'kSlider'].forEach(id => {
-  document.getElementById(id).addEventListener('input', () => {
-    STATE.alpha = parseFloat(document.getElementById('alphaSlider').value);
-    STATE.beta = parseFloat(document.getElementById('betaSlider').value);
-    STATE.gamma = parseFloat(document.getElementById('gammaSlider').value);
-    STATE.k = parseInt(document.getElementById('kSlider').value, 10);
-    updateBlendVisuals();
-    clearTimeout(STATE.mixerTimer);
-    STATE.mixerTimer = setTimeout(loadMixerRecommendations, 120);
-  });
-});
-
-async function loadMixerRecommendations() {
-  const grid = document.getElementById('mixerRecsGrid');
-  const spinner = document.getElementById('mixerSpinner');
-  spinner.style.display = 'block';
-  const name = (STATE.activeAccount && STATE.activeAccount.user_id === STATE.currentUserId)
-    ? STATE.activeAccount.display_name
-    : `Reader #${STATE.currentUserId}`;
-  document.getElementById('mixerTitle').textContent = `Top-${STATE.k} Personalized Picks for ${name}`;
-
-  const data = await DATA_CLIENT.getUserRecommendations(STATE.currentUserId, STATE.k, STATE.alpha, STATE.beta, STATE.gamma);
-
-  spinner.style.display = 'none';
-  if (data.algorithm_trace) {
-    document.getElementById('traceCf').textContent = data.algorithm_trace.cf_algorithm || 'Truncated SVD';
-    document.getElementById('traceCbf').textContent = data.algorithm_trace.cbf_algorithm || 'TF-IDF Cosine';
-    document.getElementById('traceBeh').textContent = data.algorithm_trace.beh_algorithm || 'Exp Decay (t½=30d)';
-    document.getElementById('traceLatency').textContent = `${data.algorithm_trace.latency_ms} ms`;
-    const tokens = data.algorithm_trace.top_taste_terms || [];
-    document.getElementById('traceTokens').innerHTML = tokens.length
-      ? tokens.map(t => `<span class="dna-token">#${t}</span>`).join('')
-      : '<span class="dna-token">global-prior (rate a book to personalize!)</span>';
-  }
-
-  grid.innerHTML = '';
-  data.recommendations.forEach((b, i) => grid.appendChild(createBookCardElement(b, i)));
-}
-
 // =========================================================================
-// 5. COLD-START, EXPLORER & BOOK INSPECTOR DRAWER WITH LIVE STAR RATER
+// 7. HOME, EXPLORE, RECOMMENDATIONS & STARTER CALIBRATOR
 // =========================================================================
-async function loadGatewayBooks() {
-  const data = await DATA_CLIENT.getGatewayBooks();
-  STATE.gatewayBooks = data.books;
-  renderGatewayGrid();
-  runColdStart();
-}
-
-function renderGatewayGrid() {
-  const grid = document.getElementById('gatewayGrid');
+async function loadHomeFeatured() {
+  const grid = document.getElementById('homeFeaturedGrid');
+  renderSkeletons(grid, 8);
+  const res = await API.searchBooks('', STATE.homeCategory, 1, 8);
   grid.innerHTML = '';
-  STATE.gatewayBooks.forEach(book => {
-    const el = document.createElement('div');
-    const selected = STATE.selectedGatewayIds.has(book.book_id);
-    el.className = `gateway-item ${selected ? 'selected' : ''}`;
-    el.innerHTML = `<div class="gateway-check">✓</div><img src="${getCoverUrl(book)}" alt="${book.title}" /><div class="gateway-title">${book.title}</div>`;
-    el.addEventListener('click', () => {
-      if (STATE.selectedGatewayIds.has(book.book_id)) {
-        if (STATE.selectedGatewayIds.size > 1) STATE.selectedGatewayIds.delete(book.book_id);
-        else showToast('Select at least 1 gateway book.');
-      } else {
-        if (STATE.selectedGatewayIds.size < 5) STATE.selectedGatewayIds.add(book.book_id);
-        else showToast('Maximum 5 gateway books allowed.');
-      }
-      renderGatewayGrid(); updateGatewaySummary();
-    });
-    grid.appendChild(el);
-  });
-  updateGatewaySummary();
+  res.books.forEach(b => grid.appendChild(buildBookCard(b, { showReason: false })));
 }
 
-function updateGatewaySummary() {
-  document.getElementById('gatewaySelectedCount').textContent = STATE.selectedGatewayIds.size;
-  const titles = STATE.gatewayBooks.filter(b => STATE.selectedGatewayIds.has(b.book_id)).map(b => b.title.split('(')[0].trim());
-  document.getElementById('coldSelectedTitles').textContent = titles.join('  •  ');
-}
-
-async function runColdStart() {
-  const grid = document.getElementById('coldRecsGrid');
-  grid.innerHTML = '<div class="section-sub">Synthesizing live TF-IDF taste centroid across 10,000 books...</div>';
-  const data = await DATA_CLIENT.getColdStartRecommendations(Array.from(STATE.selectedGatewayIds), 10, 0.65, 0.35);
-  grid.innerHTML = '';
-  data.recommendations.forEach((b, i) => grid.appendChild(createBookCardElement(b, i)));
-}
-
-async function runCatalogSearch() {
-  const q = document.getElementById('catalogSearchInput').value;
-  const genre = document.getElementById('genreFilterSelect').value;
-  const data = await DATA_CLIENT.searchBooks(q, genre, 12);
-  document.getElementById('explorerCount').textContent = `Found ${data.total.toLocaleString()} matching titles — click any book to rate it (1–5★) or inspect neural twins.`;
-  const grid = document.getElementById('explorerResultsGrid');
-  grid.innerHTML = '';
-  data.books.forEach((b, i) => grid.appendChild(createBookCardElement(b, i)));
-}
-
-document.getElementById('catalogSearchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runCatalogSearch(); });
-
-async function openBookDrawer(bookSummary) {
-  const drawer = document.getElementById('bookDrawer');
-  const backdrop = document.getElementById('drawerBackdrop');
-  const content = document.getElementById('drawerContent');
-  drawer.classList.add('open'); backdrop.classList.add('open');
-  content.innerHTML = '<p style="color:#94A3B8; padding-top:40px;">Fetching neural book twin vectors...</p>';
-
-  const data = await DATA_CLIENT.getBookDetails(bookSummary.book_id);
-  const b = data.book;
-  const currentUserRating = getUserRatingsLocal(STATE.currentUserId)[String(b.book_id)] || 0;
-
-  const hasScore = bookSummary.final !== undefined;
-  const cfV = Number(bookSummary.cf || 0), cbfV = Number(bookSummary.cbf || 0), behV = Number(bookSummary.beh || 0);
-
-  content.innerHTML = `
-    <div class="drawer-hero">
-      <img src="${getCoverUrl(b)}" alt="${b.title}" />
-      <div>
-        <h2 style="font-family:var(--font-display); margin-bottom:6px;">${b.title}</h2>
-        <div style="color:#94A3B8; font-size:0.9rem; margin-bottom:10px;">by ${b.authors}</div>
-        <div style="font-size:0.84rem; color:#FCD34D; margin-bottom:12px;">
-          ★ ${Number(b.average_rating).toFixed(2)} (${Number(b.ratings_count || 0).toLocaleString()} ratings) • ${b.original_publication_year || ''}
-        </div>
-        <div class="card-tags-row">${(b.top_tags || '').split(',').slice(0, 5).map(t => `<span class="mini-tag">${t.trim()}</span>`).join('')}</div>
-      </div>
-    </div>
-
-    <!-- Live Interactive Star Rating Widget -->
-    <div class="star-rater-box">
-      <div style="font-size:0.82rem; font-weight:700;">⭐ Rate This Book (Live-Updates Your ML Taste Centroid)</div>
-      <div class="star-buttons">
-        ${[1, 2, 3, 4, 5].map(st => `
-          <button class="star-btn ${currentUserRating === st ? 'active' : ''}" onclick="rateBookFromDrawer(${b.book_id}, ${st}, '${b.title.replace(/'/g, '')}', this)">${st} ★</button>
-        `).join('')}
-      </div>
-    </div>
-
-    <div class="card-actions" style="margin-bottom:22px;">
-      <button class="act-btn" onclick="emitQuickEvent(${STATE.currentUserId}, ${b.book_id}, 'view', '${b.title.replace(/'/g, '')}')">👁️ Log View (+1)</button>
-      <button class="act-btn" onclick="emitQuickEvent(${STATE.currentUserId}, ${b.book_id}, 'click', '${b.title.replace(/'/g, '')}')">⚡ Log Click (+2)</button>
-      <button class="act-btn like" onclick="emitQuickEvent(${STATE.currentUserId}, ${b.book_id}, 'wishlist', '${b.title.replace(/'/g, '')}')">❤️ Wishlist (+4)</button>
-    </div>
-
-    ${hasScore ? `
-      <div class="glass-panel" style="margin-bottom:20px; padding:16px;">
-        <h4 style="margin-bottom:10px;">🔍 Why This Book? (Normalized Signals)</h4>
-        <div class="signal-mini-bars" style="margin-bottom:0;">
-          <div class="sig-row"><span>CF</span><div class="sig-track"><div class="sig-fill cf" style="width:${Math.round(cfV*100)}%"></div></div><span>${cfV.toFixed(2)}</span></div>
-          <div class="sig-row"><span>CBF</span><div class="sig-track"><div class="sig-fill cbf" style="width:${Math.round(cbfV*100)}%"></div></div><span>${cbfV.toFixed(2)}</span></div>
-          <div class="sig-row"><span>BEH</span><div class="sig-track"><div class="sig-fill beh" style="width:${Math.round(behV*100)}%"></div></div><span>${behV.toFixed(2)}</span></div>
-        </div>
-      </div>
-    ` : ''}
-
-    <h4 style="margin-top:16px;">👥 Collaborative Twins (Item-KNN Cosine)</h4>
-    <div class="twin-list" id="cfTwinList"></div>
-
-    <h4 style="margin-top:22px;">📖 Content Twins (TF-IDF Semantic Match)</h4>
-    <div class="twin-list" id="cbfTwinList"></div>
-  `;
-
-  const renderTwins = (containerId, list) => {
-    const box = document.getElementById(containerId);
-    list.slice(0, 4).forEach(item => {
-      const div = document.createElement('div');
-      div.className = 'twin-item';
-      div.innerHTML = `
-        <img src="${getCoverUrl(item)}" alt="${item.title}" />
-        <div style="flex:1;">
-          <div style="font-weight:700; font-size:0.86rem;">${item.title}</div>
-          <div style="font-size:0.76rem; color:#94A3B8;">${item.authors}</div>
-        </div>
-        <code style="font-size:0.75rem; color:#A5B4FC;">Sim ${(item.similarity * 100).toFixed(0)}%</code>
-      `;
-      div.addEventListener('click', () => openBookDrawer(item));
-      box.appendChild(div);
-    });
-  };
-  renderTwins('cfTwinList', data.collaborative_similar_books);
-  renderTwins('cbfTwinList', data.content_similar_books);
-}
-
-async function rateBookFromDrawer(bookId, rating, title, btnEl) {
-  document.querySelectorAll('.star-btn').forEach(b => b.classList.remove('active'));
-  btnEl.classList.add('active');
-  await DATA_CLIENT.submitRating(STATE.currentUserId, bookId, rating);
-  showToast(`Rated "${title.slice(0, 22)}..." ${rating}★! ML Taste Profile & Hybrid Feed updated.`);
-  loadSampleUsersDropdown();
-  if (STATE.currentView === 'mixer') loadMixerRecommendations();
-}
-
-function closeBookDrawer() {
-  document.getElementById('bookDrawer').classList.remove('open');
-  document.getElementById('drawerBackdrop').classList.remove('open');
-}
-
-// =========================================================================
-// 6. TELEMETRY, HISTORY MODAL, METRICS & BOOTSTRAP
-// =========================================================================
-async function emitQuickEvent(userId, bookId, eventType, bookTitle) {
-  const data = await DATA_CLIENT.logEvent(userId, bookId, eventType);
-  showToast(`Logged ${eventType.toUpperCase()} (#${data.event_id}) on "${bookTitle.slice(0, 24)}..."`);
-  if (STATE.currentView === 'home') loadTrending();
-  if (STATE.currentView === 'mixer') loadMixerRecommendations();
-}
-
-function selectEventType(btn) {
-  document.querySelectorAll('.ev-choice').forEach(b => b.classList.remove('active'));
+function selectHomeCategory(btn) {
+  document.querySelectorAll('#homeCategoryPills .bv-pill').forEach(p => p.classList.remove('active'));
   btn.classList.add('active');
-  STATE.selectedEventType = btn.dataset.type;
+  STATE.homeCategory = btn.dataset.cat;
+  loadHomeFeatured();
 }
 
-async function emitCustomEvent() {
-  const uid = parseInt(document.getElementById('evUserId').value, 10);
-  const bid = parseInt(document.getElementById('evBookId').value, 10);
-  const data = await DATA_CLIENT.logEvent(uid, bid, STATE.selectedEventType);
-  const feed = document.getElementById('liveEventFeed');
-  const item = document.createElement('div');
-  item.className = 'feed-item';
-  item.textContent = `[${STATE.mode === 'api' ? 'SQLite' : 'EdgeLog'} #${data.event_id}] User ${uid} → ${STATE.selectedEventType.toUpperCase()} Book #${bid} | Velocity: ${data.new_trending_score}`;
-  feed.prepend(item);
-  showToast(`Event #${data.event_id} persisted!`);
+async function loadHomeRecommendations() {
+  const grid = document.getElementById('homeRecGrid');
+  renderSkeletons(grid, 4);
+  const data = await API.getRecommendations(activeUid(), STATE.homeRecMode, 4);
+  grid.innerHTML = '';
+  data.recommendations.forEach(b => grid.appendChild(buildBookCard(b, { showReason: true, recMode: STATE.homeRecMode })));
 }
 
-function drawDecayCurve(hoverDay = null) {
-  const canvas = document.getElementById('decayCanvas');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  const w = canvas.width = canvas.parentElement.clientWidth - 44;
-  const h = canvas.height = 280;
-  ctx.clearRect(0, 0, w, h);
+function selectHomeRecFilter(mode, btn) {
+  document.querySelectorAll('#section-recommendations .bv-rec-filter-bar .bv-pill').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  STATE.homeRecMode = mode;
+  loadHomeRecommendations();
+}
 
-  const padL = 42, padR = 20, padT = 20, padB = 34;
-  const pw = w - padL - padR, ph = h - padT - padB;
-  const lambda = Math.log(2) / 30;
+async function runExploreSearch(page = 1) {
+  STATE.explorePage = page;
+  const q = document.getElementById('exploreSearchInput').value.trim();
+  if (q) recordSearchHistory(q);
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.12)'; ctx.lineWidth = 1;
-  [0, 0.25, 0.5, 0.75, 1].forEach(val => {
-    const y = padT + ph * (1 - val);
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-    ctx.fillStyle = '#64748B'; ctx.font = '11px JetBrains Mono'; ctx.fillText(val.toFixed(2), 4, y + 4);
-  });
+  const grid = document.getElementById('exploreBooksGrid');
+  renderSkeletons(grid, 8);
+  const data = await API.searchBooks(q, STATE.exploreCategory, page, 12);
 
-  ctx.beginPath();
-  for (let d = 0; d <= 90; d++) {
-    const x = padL + (d / 90) * pw, y = padT + ph * (1 - Math.exp(-lambda * d));
-    if (d === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  document.getElementById('exploreCountLabel').textContent =
+    `Showing ${data.books.length} of ${data.total.toLocaleString()} books${STATE.exploreCategory !== 'All Books' ? ` in ${STATE.exploreCategory}` : ''}`;
+
+  grid.innerHTML = '';
+  if (!data.books.length) {
+    grid.innerHTML = `<p class="bv-section-sub">No matching books found. Try another search or category.</p>`;
+  } else {
+    data.books.forEach(b => grid.appendChild(buildBookCard(b, { showReason: false })));
   }
-  ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 3; ctx.stroke();
 
-  if (hoverDay !== null) {
-    const d = Math.max(0, Math.min(90, hoverDay)), mult = Math.exp(-lambda * d);
-    const x = padL + (d / 90) * pw, y = padT + ph * (1 - mult);
-    ctx.beginPath(); ctx.setLineDash([4, 4]); ctx.strokeStyle = '#38BDF8';
-    ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke(); ctx.setLineDash([]);
-    ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = '#38BDF8'; ctx.fill();
-    document.getElementById('decayHoverReadout').textContent = `Day ${Math.round(d)} → ${mult.toFixed(3)}x weight`;
+  const totalPages = Math.ceil(data.total / 12);
+  const pag = document.getElementById('explorePagination');
+  pag.innerHTML = '';
+  if (totalPages > 1) {
+    if (page > 1) {
+      const prev = document.createElement('button');
+      prev.className = 'bv-pill'; prev.textContent = '← Previous';
+      prev.onclick = () => runExploreSearch(page - 1);
+      pag.appendChild(prev);
+    }
+    const cur = document.createElement('span');
+    cur.className = 'bv-pill active'; cur.textContent = `Page ${page} of ${totalPages}`;
+    pag.appendChild(cur);
+    if (page < totalPages) {
+      const nxt = document.createElement('button');
+      nxt.className = 'bv-pill'; nxt.textContent = 'Next →';
+      nxt.onclick = () => runExploreSearch(page + 1);
+      pag.appendChild(nxt);
+    }
   }
 }
 
-document.getElementById('decayCanvas').addEventListener('mousemove', (e) => {
-  const rect = e.target.getBoundingClientRect();
-  const relX = e.clientX - rect.left - 42, pw = rect.width - 62;
-  drawDecayCurve(Math.max(0, Math.min(90, (relX / pw) * 90)));
+document.getElementById('exploreSearchInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') runExploreSearch(1);
 });
 
-async function toggleHistoryModal() {
-  const modal = document.getElementById('historyModal');
-  if (modal.classList.contains('open')) { modal.classList.remove('open'); return; }
-  modal.classList.add('open');
-  document.getElementById('historyModalTitle').textContent = `Reader #${STATE.currentUserId} History & Live Telemetry`;
-  const body = document.getElementById('historyModalBody');
-  body.innerHTML = 'Loading history...';
-
-  const data = await DATA_CLIENT.getUserHistory(STATE.currentUserId);
-  body.innerHTML = `
-    <p class="section-sub" style="margin-bottom:14px;">Total rated books: <strong>${data.total_rated}</strong></p>
-    <h4 style="margin-bottom:8px;">Rated Books Library</h4>
-    <div class="twin-list" style="margin-bottom:20px;">
-      ${data.ratings.length ? data.ratings.slice(0, 10).map(r => `
-        <div class="twin-item">
-          <img src="${getCoverUrl(r)}" alt="${r.title}" />
-          <div style="flex:1;"><div style="font-weight:700;">${r.title}</div><div style="font-size:0.78rem; color:#94A3B8;">${r.authors}</div></div>
-          <span class="sig sig-beh">★ ${r.rating}</span>
-        </div>
-      `).join('') : '<p class="section-sub">No books rated yet. Click any book card to rate 1–5★!</p>'}
-    </div>
-    <h4 style="margin-bottom:8px;">Recent Telemetry Events</h4>
-    <div class="event-feed" style="max-height:160px;">
-      ${data.recent_events.map(ev => `
-        <div class="feed-item">${ev.is_simulated ? '[SIM]' : '[LIVE]'} ${ev.event_type.toUpperCase()} — ${ev.title || 'Book #' + ev.book_id} (weight ${ev.weight})</div>
-      `).join('')}
-    </div>
-  `;
+function selectExploreCategory(btn) {
+  document.querySelectorAll('#exploreCategoryPills .bv-pill').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  STATE.exploreCategory = btn.dataset.cat;
+  runExploreSearch(1);
 }
 
-async function loadMetrics() {
-  const data = await DATA_CLIENT.getMetrics();
-  const rows = data.results, mainRows = rows.slice(0, 5);
-  const maxNdcg = Math.max(...mainRows.map(r => r['NDCG@10'] || 0), 0.18);
+async function loadStarterDeck() {
+  const deck = document.getElementById('starterDeckGrid');
+  if (deck.children.length > 0) return;
+  const gw = await API.getGatewayBooks();
+  deck.innerHTML = '';
+  gw.books.slice(0, 8).forEach(book => {
+    const el = document.createElement('div');
+    const selected = STATE.starterSelectedIds.has(book.book_id);
+    el.className = `bv-starter-card ${selected ? 'selected' : ''}`;
+    el.innerHTML = `
+      <div class="bv-starter-check">✓</div>
+      <img src="${getBookCoverUrl(book)}" alt="${escapeHtml(book.title)}" />
+      <span>${escapeHtml(book.title.split('(')[0].trim())}</span>
+    `;
+    el.onclick = () => {
+      if (STATE.starterSelectedIds.has(book.book_id)) {
+        if (STATE.starterSelectedIds.size > 1) STATE.starterSelectedIds.delete(book.book_id);
+      } else {
+        if (STATE.starterSelectedIds.size < 3) STATE.starterSelectedIds.add(book.book_id);
+        else showToast('You can choose up to 3 starter favourites.');
+      }
+      el.classList.toggle('selected', STATE.starterSelectedIds.has(book.book_id));
+    };
+    deck.appendChild(el);
+  });
+}
 
-  document.getElementById('benchmarkBars').innerHTML = mainRows.map(r => {
-    const val = Number(r['NDCG@10'] || 0), pct = (val / maxNdcg) * 100;
-    return `<div class="bench-row"><span>${r.Model}</span><div class="bench-track"><div class="bench-fill" style="width:${pct}%"></div></div><code>${val.toFixed(4)}</code></div>`;
-  }).join('');
+async function applyTasteCalibration() {
+  const grid = document.getElementById('recPageGrid');
+  renderSkeletons(grid, 8);
+  const res = await API.getColdStart(Array.from(STATE.starterSelectedIds), 8);
+  grid.innerHTML = '';
+  res.recommendations.forEach(b => grid.appendChild(buildBookCard(b, { showReason: true, recMode: 'similar' })));
+  showToast('Updated recommendations to match your selected books.');
+}
 
-  const tbody = document.querySelector('#metricsTable tbody');
-  tbody.innerHTML = rows.map(r => {
-    const isHybrid = r.Model.includes('Hybrid');
-    const fmt = v => (v === null || v === undefined) ? '—' : Number(v).toFixed(4);
-    return `<tr class="${isHybrid ? 'hybrid-row' : ''}"><td>${r.Model}</td><td>${fmt(r['P@5'])}</td><td>${fmt(r['NDCG@5'])}</td><td>${fmt(r['P@10'])}</td><td>${fmt(r['R@10'])}</td><td>${fmt(r['NDCG@10'])}</td><td>${fmt(r['MAP@10'])}</td><td>${fmt(r['NDCG@20'])}</td><td>${fmt(r['R@20'])}</td></tr>`;
-  }).join('');
+async function loadRecPage() {
+  const grid = document.getElementById('recPageGrid');
+  renderSkeletons(grid, 8);
+  const res = await API.getRecommendations(activeUid(), STATE.recPageMode, 8);
+  grid.innerHTML = '';
+  res.recommendations.forEach(b => grid.appendChild(buildBookCard(b, { showReason: true, recMode: STATE.recPageMode })));
+}
+
+function selectRecPageFilter(mode, btn) {
+  document.querySelectorAll('#view-recommendations .bv-rec-filter-bar .bv-pill').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  STATE.recPageMode = mode;
+  loadRecPage();
+}
+
+// =========================================================================
+// 8. DEDICATED BOOK DETAILS PAGE
+// =========================================================================
+async function openBookDetails(bookId) {
+  STATE.currentDetailBookId = Number(bookId);
+  recordRecentlyViewedLocal(bookId);
+  API.logEvent(activeUid(), bookId, 'view');
+  navigate('book-details');
+
+  const container = document.getElementById('bookDetailsContainer');
+  container.innerHTML = '<p class="bv-section-sub">Loading book details...</p>';
+
+  const data = await API.getBookDetails(bookId);
+  const b = data.book;
+  const genre = extractPrimaryGenre(b.top_tags);
+  const coverUrl = getBookCoverUrl(b);
+  const fallbackUri = makeTypographicCover(b);
+  const isFav = getFavouriteIds().has(b.book_id);
+  const myRating = getUserRatingsLocal()[String(b.book_id)] || 0;
+
+  const tagsList = String(b.top_tags || '').split(/\s+/).filter(Boolean).slice(0, 6);
+  const pubYear = b.original_publication_year ? Math.round(b.original_publication_year) : 'Classic Edition';
+  const overview = `Published originally in ${pubYear} by ${b.authors}, "${b.title}" explores themes centered around ${genre.toLowerCase()} (${tagsList.slice(0, 4).join(', ')}). Across ${Number(b.ratings_count || 0).toLocaleString()} reader ratings in the Goodbooks community, it holds an average rating of ${Number(b.average_rating || 0).toFixed(2)} out of 5 stars.`;
+
+  let histHtml = '';
+  if (data.rating_histogram) {
+    const h = data.rating_histogram;
+    const totalH = Object.values(h).reduce((a, c) => a + c, 0) || 1;
+    histHtml = `<div class="bv-hist-bars">` + [5, 4, 3, 2, 1].map(star => {
+      const pct = Math.round(((h[String(star)] || 0) / totalH) * 100);
+      return `<div class="bv-hist-row"><span>${star} ★</span><div class="bv-hist-track"><div class="bv-hist-fill" style="width:${pct}%"></div></div><span>${pct}%</span></div>`;
+    }).join('') + `</div>`;
+  }
+
+  const similarBooks = [...(data.content_similar_books || []), ...(data.collaborative_similar_books || [])]
+    .filter((v, idx, arr) => arr.findIndex(x => x.book_id === v.book_id) === idx)
+    .slice(0, 4);
+
+  container.innerHTML = `
+    <div class="bv-details-hero">
+      <div class="bv-details-cover">
+        <img src="${coverUrl}" alt="${escapeHtml(b.title)}" onerror="this.onerror=null; this.src='${fallbackUri}';" />
+      </div>
+      <div>
+        <span class="bv-genre-badge" style="margin-bottom:10px; display:inline-block;">${escapeHtml(genre)}</span>
+        <h1 class="bv-details-title">${escapeHtml(b.title)}</h1>
+        <div class="bv-details-author">by ${escapeHtml(b.authors)}</div>
+
+        <div class="bv-details-stats">
+          <span class="bv-rating-chip">★ ${Number(b.average_rating || 0).toFixed(2)} Average Rating</span>
+          <span>• ${Number(b.ratings_count || 0).toLocaleString()} Community Ratings</span>
+          <span>• Published ${escapeHtml(pubYear)}</span>
+        </div>
+
+        <p class="bv-details-synopsis">${escapeHtml(overview)}</p>
+
+        <div class="bv-details-actions">
+          <button type="button" class="bv-btn-primary" id="detailsFavBtn">
+            ${isFav ? '♥ Saved in Favourites' : '♡ Add to Favourites'}
+          </button>
+          <div class="bv-star-row">
+            <span style="font-size:0.86rem; font-weight:700; margin-right:4px;">Rate this book:</span>
+            ${[1, 2, 3, 4, 5].map(st => `
+              <button type="button" class="bv-star-btn ${myRating === st ? 'active' : ''}"
+                      onclick="rateFromDetails(${b.book_id}, ${st}, this)">${st} ★</button>
+            `).join('')}
+          </div>
+        </div>
+
+        ${histHtml}
+      </div>
+    </div>
+
+    <div class="bv-dash-two-col" style="margin-bottom:44px;">
+      <div class="bv-dash-panel">
+        <h3>Write a Reader Review</h3>
+        <form class="bv-review-form" onsubmit="submitDetailReview(event, ${b.book_id})">
+          <div class="bv-star-row">
+            <span style="font-size:0.84rem;">Rating:</span>
+            <select id="reviewRatingSelect" class="bv-pill" style="padding:6px 12px;">
+              <option value="5">5 ★ — Loved it</option>
+              <option value="4">4 ★ — Really liked it</option>
+              <option value="3">3 ★ — Liked it</option>
+              <option value="2">2 ★ — It was okay</option>
+              <option value="1">1 ★ — Not for me</option>
+            </select>
+          </div>
+          <textarea id="reviewCommentInput" required placeholder="Share what you liked about this story..."></textarea>
+          <button type="submit" class="bv-btn-primary sm" style="align-self:flex-start;">Publish Review</button>
+        </form>
+      </div>
+
+      <div class="bv-dash-panel">
+        <h3>Reader Reviews</h3>
+        <div id="detailsReviewsList">
+          ${renderReviewsList(data.reviews)}
+        </div>
+      </div>
+    </div>
+
+    <div class="bv-section-head">
+      <div>
+        <h2 class="bv-section-title">Similar Books You Might Enjoy</h2>
+        <p class="bv-section-sub">Selected based on shared themes, genres, and reader ratings.</p>
+      </div>
+    </div>
+    <div class="bv-books-grid" id="detailsSimilarGrid"></div>
+  `;
+
+  document.getElementById('detailsFavBtn').onclick = async (e) => {
+    const added = toggleLocalFav(b.book_id);
+    e.currentTarget.textContent = added ? '♥ Saved in Favourites' : '♡ Add to Favourites';
+    await API.logEvent(activeUid(), b.book_id, 'wishlist');
+    showToast(added ? 'Saved to your favourites.' : 'Removed from favourites.');
+  };
+
+  const simGrid = document.getElementById('detailsSimilarGrid');
+  similarBooks.forEach(item => simGrid.appendChild(buildBookCard(item, { showReason: false })));
+}
+
+function renderReviewsList(reviews) {
+  if (!reviews || !reviews.length) {
+    return '<p class="bv-section-sub">Be the first reader to write a review for this book.</p>';
+  }
+  return reviews.map(r => `
+    <div class="bv-review-card">
+      <div class="bv-review-head">
+        <span>${escapeHtml(r.author_name)}</span>
+        <span class="bv-rating-chip">★ ${Number(r.rating).toFixed(1)}</span>
+      </div>
+      <p style="font-size:0.88rem; color:var(--text-muted);">${escapeHtml(r.comment)}</p>
+    </div>
+  `).join('');
+}
+
+async function rateFromDetails(bookId, stars, btn) {
+  document.querySelectorAll('.bv-details-actions .bv-star-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  await API.submitRating(activeUid(), bookId, stars);
+  showToast(`Saved ${stars}★ rating and updated your recommendations.`);
+}
+
+async function submitDetailReview(e, bookId) {
+  e.preventDefault();
+  const rating = Number(document.getElementById('reviewRatingSelect').value);
+  const comment = document.getElementById('reviewCommentInput').value.trim();
+  if (!comment) return;
+  const authorName = STATE.currentUser ? STATE.currentUser.display_name : 'BookVerse Reader';
+  await API.submitReview(activeUid(), bookId, authorName, rating, comment);
+  showToast('Review published! Your reading recommendations have been updated.');
+  openBookDetails(bookId);
+}
+
+// =========================================================================
+// 9. AUTHENTICATED USER DASHBOARD & ACCOUNT FLOWS
+// =========================================================================
+async function loadDashboard() {
+  if (!STATE.currentUser) return;
+  const u = STATE.currentUser;
+  document.getElementById('dashWelcomeHeading').textContent = `Welcome back, ${u.display_name}!`;
+
+  const [hist, recData] = await Promise.all([
+    API.getUserHistory(u.user_id),
+    API.getRecommendations(u.user_id, 'best', 4)
+  ]);
+
+  // Preferred genres extracted cleanly from rated + favourited books
+  const genreCounts = {};
+  [...(hist.ratings || []), ...(hist.favorites || [])].forEach(b => {
+    const g = extractPrimaryGenre(b.top_tags);
+    genreCounts[g] = (genreCounts[g] || 0) + 1;
+  });
+  const topGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]);
+  document.getElementById('dashPreferredGenres').innerHTML = (topGenres.length ? topGenres : ['Fiction', 'Fantasy'])
+    .map(g => `<span class="bv-pill active">${escapeHtml(g)}</span>`).join('');
+
+  const recGrid = document.getElementById('dashRecommendedGrid');
+  recGrid.innerHTML = '';
+  recData.recommendations.forEach(b => recGrid.appendChild(buildBookCard(b, { showReason: true, recMode: 'best' })));
+
+  // Favourite books
+  const favBox = document.getElementById('dashFavouritesList');
+  await loadStaticJson('catalog');
+  const localFavs = Array.from(getFavouriteIds()).map(id => CACHE.catalogMap?.get(id)).filter(Boolean);
+  const combinedFavs = [...localFavs, ...(hist.favorites || [])]
+    .filter((v, idx, arr) => v && arr.findIndex(x => x.book_id === v.book_id) === idx);
+  favBox.innerHTML = combinedFavs.length ? combinedFavs.slice(0, 6).map(b => `
+    <div class="bv-mini-row" onclick="openBookDetails(${b.book_id})">
+      <img src="${getBookCoverUrl(b)}" alt="${escapeHtml(b.title)}" />
+      <div style="flex:1;"><strong style="font-size:0.88rem;">${escapeHtml(b.title)}</strong><div style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(b.authors || '')}</div></div>
+      <span class="bv-rating-chip">♥</span>
+    </div>
+  `).join('') : '<p class="bv-section-sub">Click the heart icon on any book to save it here.</p>';
+
+  // Recently Viewed
+  const recBox = document.getElementById('dashRecentList');
+  const localRecent = lsGet(`bv_recent_${u.user_id}`, []).map(id => CACHE.catalogMap?.get(id)).filter(Boolean);
+  const combinedRecent = [...localRecent, ...(hist.recently_viewed || [])]
+    .filter((v, idx, arr) => v && arr.findIndex(x => x.book_id === v.book_id) === idx);
+  recBox.innerHTML = combinedRecent.length ? combinedRecent.slice(0, 6).map(b => `
+    <div class="bv-mini-row" onclick="openBookDetails(${b.book_id})">
+      <img src="${getBookCoverUrl(b)}" alt="${escapeHtml(b.title)}" />
+      <div style="flex:1;"><strong style="font-size:0.88rem;">${escapeHtml(b.title)}</strong><div style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(b.authors || '')}</div></div>
+      <span class="bv-genre-badge">${escapeHtml(extractPrimaryGenre(b.top_tags))}</span>
+    </div>
+  `).join('') : '<p class="bv-section-sub">Books you inspect will appear here.</p>';
+
+  // Reading Activity
+  const actBox = document.getElementById('dashActivityList');
+  actBox.innerHTML = (hist.ratings || []).length ? hist.ratings.slice(0, 6).map(r => `
+    <div class="bv-mini-row" onclick="openBookDetails(${r.book_id})">
+      <img src="${getBookCoverUrl(r)}" alt="${escapeHtml(r.title)}" />
+      <div style="flex:1;"><strong style="font-size:0.88rem;">${escapeHtml(r.title)}</strong><div style="font-size:0.78rem; color:var(--text-muted);">Rated by you</div></div>
+      <span class="bv-rating-chip">★ ${r.rating}</span>
+    </div>
+  `).join('') : '<p class="bv-section-sub">Rate books to record your reading journey.</p>';
+
+  // Search History
+  const shBox = document.getElementById('dashSearchHistory');
+  const searches = lsGet(`bv_searches_${u.user_id}`, []);
+  shBox.innerHTML = searches.length ? searches.map(q => `
+    <div class="bv-search-chip-row" onclick="replaySearch('${escapeHtml(q)}')">
+      <span>🔍 ${escapeHtml(q)}</span>
+      <span style="color:var(--accent); font-weight:700; font-size:0.8rem;">Search →</span>
+    </div>
+  `).join('') : '<p class="bv-section-sub">Your recent book searches will appear here.</p>';
+}
+
+function replaySearch(q) {
+  document.getElementById('exploreSearchInput').value = q;
+  navigate('explore');
+}
+
+// Auth Modal Handlers
+function updateAuthHeader() {
+  const loggedIn = Boolean(STATE.currentUser);
+  document.getElementById('guestNavBtns').style.display = loggedIn ? 'none' : 'flex';
+  document.getElementById('userNavBtns').style.display = loggedIn ? 'flex' : 'none';
+  document.getElementById('navDashboardBtn').style.display = loggedIn ? 'inline-block' : 'none';
+  document.getElementById('mobileDashboardLink').style.display = loggedIn ? 'block' : 'none';
+
+  const mobileAuthRow = document.getElementById('mobileAuthRow');
+  if (loggedIn) {
+    const label = STATE.currentUser.display_name || STATE.currentUser.username;
+    document.getElementById('navUserName').textContent = label.split(' ')[0];
+    document.getElementById('navUserInitial').textContent = label.charAt(0).toUpperCase();
+    document.getElementById('homeStripAuthBtn').style.display = 'none';
+    mobileAuthRow.innerHTML = `<button class="bv-btn-primary full" onclick="navigate('dashboard'); toggleMobileMenu()">My Dashboard</button><button class="bv-btn-ghost full" onclick="signOut(); toggleMobileMenu()">Logout</button>`;
+  } else {
+    document.getElementById('homeStripAuthBtn').style.display = 'inline-block';
+    mobileAuthRow.innerHTML = `<button class="bv-btn-ghost full" onclick="openAuthModal('login'); toggleMobileMenu()">Login</button><button class="bv-btn-primary full" onclick="openAuthModal('register'); toggleMobileMenu()">Get Started</button>`;
+  }
+}
+
+function openAuthModal(tab = 'login') {
+  switchAuthMode(tab);
+  document.getElementById('authModal').classList.add('open');
+}
+function closeAuthModal() {
+  document.getElementById('authModal').classList.remove('open');
+}
+function switchAuthMode(tab) {
+  ['login', 'register', 'demo'].forEach(t => {
+    document.getElementById(`${t}Form`).style.display = t === tab ? 'block' : 'none';
+    document.getElementById(`authTab${t.charAt(0).toUpperCase() + t.slice(1)}`).classList.toggle('active', t === tab);
+  });
+}
+
+document.querySelectorAll('#modalStarterChips .bv-pill').forEach(btn => {
+  btn.addEventListener('click', () => btn.classList.toggle('active'));
+});
+
+async function submitLogin(e) {
+  e.preventDefault();
+  try {
+    const user = await API.login({
+      identifier: document.getElementById('loginIdentifier').value,
+      password: document.getElementById('loginPassword').value
+    });
+    STATE.currentUser = user;
+    lsSet('bv_session', user);
+    updateAuthHeader();
+    closeAuthModal();
+    showToast(`Welcome back, ${user.display_name}!`);
+    navigate('dashboard');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function submitRegister(e) {
+  e.preventDefault();
+  const starters = Array.from(document.querySelectorAll('#modalStarterChips .bv-pill.active')).map(b => Number(b.dataset.bid));
+  try {
+    const user = await API.register({
+      display_name: document.getElementById('regDisplayName').value,
+      username: document.getElementById('regUsername').value,
+      email: document.getElementById('regEmail').value,
+      password: document.getElementById('regPassword').value,
+      onboarding_books: starters
+    });
+    STATE.currentUser = user;
+    lsSet('bv_session', user);
+    updateAuthHeader();
+    closeAuthModal();
+    showToast(`Account created! Welcome to BookVerse, ${user.display_name}.`);
+    navigate('dashboard');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loginAsSampleReader(readerId) {
+  const user = await API.login({ reader_id: readerId });
+  STATE.currentUser = user;
+  lsSet('bv_session', user);
+  updateAuthHeader();
+  closeAuthModal();
+  showToast(`Loaded ${user.display_name}'s reading profile.`);
+  navigate('dashboard');
+}
+
+function signOut() {
+  STATE.currentUser = null;
+  localStorage.removeItem('bv_session');
+  updateAuthHeader();
+  showToast('You have signed out.');
+  if (STATE.currentView === 'dashboard') navigate('home');
+  else loadHomeRecommendations();
+}
+
+// =========================================================================
+// 10. TECHNICAL MODEL INSIGHTS (SEPARATE SECTION)
+// =========================================================================
+function syncInsightWeights() {
+  STATE.weights.alpha = parseFloat(document.getElementById('insAlpha').value);
+  STATE.weights.beta = parseFloat(document.getElementById('insBeta').value);
+  STATE.weights.gamma = parseFloat(document.getElementById('insGamma').value);
+  document.getElementById('insAlphaVal').textContent = STATE.weights.alpha.toFixed(2);
+  document.getElementById('insBetaVal').textContent = STATE.weights.beta.toFixed(2);
+  document.getElementById('insGammaVal').textContent = STATE.weights.gamma.toFixed(2);
+  loadHomeRecommendations();
+}
+
+async function loadInsightsPage() {
+  document.getElementById('insEngineStatus').innerHTML =
+    `<p class="bv-section-sub" style="margin-top:12px;">Active Runtime: <strong>${STATE.mode === 'api' ? 'FastAPI Python ML Backend (SQLite + SVD + TF-IDF)' : 'Static Edge ML Engine (In-Browser TF-IDF + Precomputed SVD)'}</strong></p>`;
+  const data = await API.getMetrics();
+  const tbody = document.querySelector('#insightsMetricsTable tbody');
+  const fmt = v => (v === null || v === undefined) ? '—' : Number(v).toFixed(4);
+  tbody.innerHTML = data.results.map(r => `
+    <tr class="${r.Model.includes('Hybrid') ? 'is-hybrid' : ''}">
+      <td>${escapeHtml(r.Model)}</td>
+      <td>${fmt(r['P@10'])}</td>
+      <td>${fmt(r['R@10'])}</td>
+      <td>${fmt(r['NDCG@10'])}</td>
+      <td>${fmt(r['MAP@10'])}</td>
+      <td>${fmt(r['NDCG@20'])}</td>
+    </tr>
+  `).join('');
+}
+
+// =========================================================================
+// 11. SCROLL REVEAL & BOOTSTRAP
+// =========================================================================
+function initScrollReveal() {
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('in-view');
+        observer.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.08 });
+  document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
 }
 
 function showToast(msg) {
   const stack = document.getElementById('toastStack');
-  const el = document.createElement('div');
-  el.className = 'toast-item';
-  el.textContent = `✨ ${msg}`;
-  stack.appendChild(el);
-  setTimeout(() => { el.remove(); }, 3400);
+  const t = document.createElement('div');
+  t.className = 'bv-toast';
+  t.textContent = msg;
+  stack.appendChild(t);
+  setTimeout(() => t.remove(), 3400);
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
-  initNeuralCanvas();
-  updateBlendVisuals();
-  try {
-    const saved = JSON.parse(localStorage.getItem('bookmind_session') || 'null');
-    if (saved && saved.user_id) { STATE.activeAccount = saved; STATE.currentUserId = Number(saved.user_id); }
-  } catch { /* ignore */ }
-  updateAuthUI();
-  await DATA_CLIENT.init();
-  loadTrending();
-  loadSampleUsersDropdown();
+  const savedTheme = localStorage.getItem('bv_theme') || 'light';
+  document.documentElement.setAttribute('data-theme', savedTheme);
+  document.getElementById('themeIcon').textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+
+  const savedSession = lsGet('bv_session', null);
+  if (savedSession && savedSession.user_id) STATE.currentUser = savedSession;
+  updateAuthHeader();
+  initScrollReveal();
+
+  await API.init();
+  await Promise.all([loadHomeFeatured(), loadHomeRecommendations()]);
 });

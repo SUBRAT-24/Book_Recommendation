@@ -94,6 +94,16 @@ def init_db(
             salt TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS reviews (
+            review_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            book_id INTEGER NOT NULL,
+            author_name TEXT NOT NULL,
+            rating REAL NOT NULL,
+            comment TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
     """)
     conn.commit()
 
@@ -346,6 +356,73 @@ def get_user_high_rated_books(user_id: int, min_rating: float = 4.0, db_path: Un
     rows = cur.fetchall()
     conn.close()
     return [int(r[0]) for r in rows], [float(r[1]) for r in rows]
+
+
+def ensure_reviews_table(db_path: Union[str, Path] = DB_PATH) -> None:
+    """Create the book reviews table if not present."""
+    conn = get_connection(db_path)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS reviews (
+            review_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            book_id INTEGER NOT NULL,
+            author_name TEXT NOT NULL,
+            rating REAL NOT NULL,
+            comment TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+    """)
+    conn.commit()
+    conn.close()
+
+
+def add_book_review(
+    user_id: int,
+    book_id: int,
+    author_name: str,
+    rating: float,
+    comment: str,
+    db_path: Union[str, Path] = DB_PATH
+) -> Dict:
+    """Persist a user review and update the user's rating in SQLite."""
+    ensure_reviews_table(db_path)
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    upsert_user_rating(user_id, book_id, rating, db_path)
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO reviews (user_id, book_id, author_name, rating, comment, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (int(user_id), int(book_id), author_name.strip(), float(rating), comment.strip(), ts)
+    )
+    rid = int(cur.lastrowid)
+    conn.commit()
+    conn.close()
+    return {
+        "review_id": rid,
+        "user_id": int(user_id),
+        "book_id": int(book_id),
+        "author_name": author_name.strip(),
+        "rating": float(rating),
+        "comment": comment.strip(),
+        "created_at": ts,
+    }
+
+
+def get_book_reviews(book_id: int, db_path: Union[str, Path] = DB_PATH) -> List[Dict]:
+    """Retrieve reader reviews for a given book in reverse chronological order."""
+    ensure_reviews_table(db_path)
+    conn = get_connection(db_path)
+    df = pd.read_sql_query(
+        "SELECT review_id, user_id, book_id, author_name, rating, comment, created_at "
+        "FROM reviews WHERE book_id = ? ORDER BY review_id DESC LIMIT 25",
+        conn,
+        params=(int(book_id),)
+    )
+    conn.close()
+    return df.to_dict(orient="records")
 
 
 if __name__ == "__main__":

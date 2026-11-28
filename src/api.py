@@ -34,6 +34,7 @@ from src.config import (
     POPULARITY_MODEL_PATH,
     HYBRID_CONFIG_PATH,
     PROCESSED_BOOKS_PATH,
+    RAW_BOOKS_PATH,
     EVALUATION_RESULTS_PATH,
     FIGURES_DIR,
     DB_PATH
@@ -52,6 +53,8 @@ from src.db import (
     authenticate_user,
     upsert_user_rating,
     get_user_high_rated_books,
+    add_book_review,
+    get_book_reviews,
 )
 
 FRONTEND_DIR = Path(ROOT_PATH) / "frontend"
@@ -115,8 +118,18 @@ def get_engine() -> Dict[str, Any]:
         meta_cols = ["book_id", "top_tags", "original_publication_year", "ratings_count"]
         meta_lookup = books_df[meta_cols].set_index("book_id").to_dict(orient="index")
 
+        # Load real rating star breakdown if raw books.csv is available
+        rating_hist = {}
+        if os.path.exists(RAW_BOOKS_PATH):
+            raw_b = pd.read_csv(
+                RAW_BOOKS_PATH,
+                usecols=["book_id", "ratings_1", "ratings_2", "ratings_3", "ratings_4", "ratings_5", "language_code", "work_text_reviews_count"]
+            )
+            rating_hist = raw_b.set_index("book_id").to_dict(orient="index")
+
         ENGINE["books_df"] = books_df
         ENGINE["meta_lookup"] = meta_lookup
+        ENGINE["rating_hist"] = rating_hist
         ENGINE["cf_model"] = cf_model
         ENGINE["cbf_model"] = cbf_model
         ENGINE["beh_engine"] = beh_engine
@@ -135,9 +148,9 @@ async def lifespan(app_instance: FastAPI):
 
 
 app = FastAPI(
-    title="BookMind AI • Hybrid Book Recommendation API",
-    description="Multi-signal AI recommendation API combining Collaborative Filtering, Content-Based Learning, and User Behaviour Telemetry.",
-    version="2.1.0",
+    title="BookVerse • Hybrid Book Recommendation API",
+    description="Multi-signal recommendation API combining Collaborative Filtering, Content-Based Learning, and User Behaviour Analytics.",
+    version="2.2.0",
     lifespan=lifespan
 )
 
@@ -193,6 +206,14 @@ class RatingRequest(BaseModel):
     user_id: int = Field(..., description="User identifier")
     book_id: int = Field(..., description="Book ID")
     rating: float = Field(..., ge=1.0, le=5.0, description="Rating from 1.0 to 5.0")
+
+
+class ReviewRequest(BaseModel):
+    user_id: int = Field(..., description="User identifier")
+    book_id: int = Field(..., description="Book ID")
+    author_name: str = Field(..., min_length=1, max_length=60)
+    rating: float = Field(..., ge=1.0, le=5.0)
+    comment: str = Field(..., min_length=2, max_length=1000)
 
 
 # -------------------------------------------------------------
@@ -281,18 +302,25 @@ def get_user_history(user_id: int, limit: int = Query(15, ge=1, le=50)):
         conn, params=(int(user_id), limit_num)
     )
     events_df = pd.read_sql_query(
-        "SELECT e.event_id, e.book_id, b.title, e.event_type, e.weight, e.timestamp, e.days_ago, e.is_simulated "
+        "SELECT e.event_id, e.book_id, b.title, b.authors, b.image_url, b.average_rating, b.top_tags, "
+        "e.event_type, e.weight, e.timestamp, e.days_ago, e.is_simulated "
         "FROM events e LEFT JOIN books b ON e.book_id = b.book_id "
-        "WHERE e.user_id = ? ORDER BY e.is_simulated ASC, e.days_ago ASC LIMIT 15",
+        "WHERE e.user_id = ? ORDER BY e.is_simulated ASC, e.days_ago ASC, e.event_id DESC LIMIT 40",
         conn, params=(int(user_id),)
     )
     conn.close()
     rated_count = len(get_user_rated_books(user_id))
+
+    fav_df = events_df[events_df["event_type"] == "wishlist"].drop_duplicates(subset=["book_id"]).head(12)
+    view_df = events_df[events_df["event_type"].isin(["view", "click"])].drop_duplicates(subset=["book_id"]).head(12)
+
     return {
         "user_id": user_id,
         "total_rated": rated_count,
         "ratings": sanitize_records(ratings_df),
-        "recent_events": sanitize_records(events_df)
+        "favorites": sanitize_records(fav_df),
+        "recently_viewed": sanitize_records(view_df),
+        "recent_events": sanitize_records(events_df.head(15))
     }
 
 
@@ -327,9 +355,17 @@ def search_books(
         mask = df["title"].str.lower().str.contains(term, na=False) | df["authors"].str.lower().str.contains(term, na=False)
         df = df[mask]
 
-    if genre_str and genre_str.strip() and genre_str.strip().lower() != "all":
-        g_term = genre_str.strip().lower()
-        df = df[df["top_tags"].str.lower().str.contains(g_term, na=False)]
+    if genre_str and genre_str.strip() and genre_str.strip().lower() not in {"all", "all books"}:
+        g_norm = genre_str.strip().lower()
+        genre_patterns = {
+            "science fiction": r"science fiction|sci fi|dystopian",
+            "science-fiction": r"science fiction|sci fi|dystopian",
+            "self-development": r"self help|personal development|psychology|motivational",
+            "self development": r"self help|personal development|psychology|motivational",
+            "technology": r"\btechnology\b|\btech\b|computer|programming|software|engineering",
+        }
+        pattern = genre_patterns.get(g_norm, g_norm.replace("-", " "))
+        df = df[df["top_tags"].str.lower().str.contains(pattern, na=False, regex=True)]
 
     total_count = len(df)
     start_idx = (page_num - 1) * limit_num
@@ -354,6 +390,14 @@ def get_book_details(book_id: int):
         raise HTTPException(status_code=404, detail=f"Book ID {book_id} not found.")
 
     book_info = sanitize_records(book_row)[0]
+    hist_raw = engine.get("rating_hist", {}).get(book_id, {})
+    rating_histogram = {
+        "5": int(hist_raw.get("ratings_5", 0) or 0),
+        "4": int(hist_raw.get("ratings_4", 0) or 0),
+        "3": int(hist_raw.get("ratings_3", 0) or 0),
+        "2": int(hist_raw.get("ratings_2", 0) or 0),
+        "1": int(hist_raw.get("ratings_1", 0) or 0),
+    } if hist_raw else None
 
     # Get CF similar books preserving score order
     cf_sims = engine["cf_model"].similar_items(book_id, k=6)
@@ -364,20 +408,46 @@ def get_book_details(book_id: int):
             return []
         sim_map = {bid: round(float(sc), 4) for bid, sc in sim_pairs}
         bids = [bid for bid, _ in sim_pairs]
-        sub = df[df["book_id"].isin(bids)][["book_id", "title", "authors", "image_url", "average_rating", "top_tags"]].copy()
+        sub = df[df["book_id"].isin(bids)][["book_id", "title", "authors", "image_url", "average_rating", "top_tags", "original_publication_year"]].copy()
         sub["similarity"] = sub["book_id"].map(sim_map)
         sub = sub.sort_values("similarity", ascending=False)
         return sanitize_records(sub)
 
+    reviews = get_book_reviews(book_id, db_path=DB_PATH)
+
     return {
         "book": book_info,
+        "rating_histogram": rating_histogram,
+        "reviews": reviews,
         "collaborative_similar_books": build_similar_list(cf_sims),
         "content_similar_books": build_similar_list(cbf_sims)
     }
 
 
+def _compute_human_reason(row: pd.Series) -> str:
+    """Translate CF, CBF, and BEH score strengths into a reader-friendly explanation."""
+    cf_v = float(row.get("cf", 0.0) or 0.0)
+    cbf_v = float(row.get("cbf", 0.0) or 0.0)
+    beh_v = float(row.get("beh", 0.0) or 0.0)
+    tags_raw = str(row.get("top_tags", "") or "").lower()
+
+    genre_label = "fiction"
+    for candidate in ["fantasy", "science fiction", "sci fi", "mystery", "romance", "classics", "psychology", "history"]:
+        if candidate in tags_raw:
+            genre_label = "science fiction" if candidate == "sci fi" else candidate
+            break
+
+    if cbf_v >= cf_v and cbf_v >= beh_v and cbf_v > 0.15:
+        return f"Because you enjoy {genre_label}."
+    if beh_v > cf_v and beh_v > cbf_v:
+        return "Based on your recent reading activity."
+    if cf_v > 0.15:
+        return "Readers with similar interests enjoyed this book."
+    return f"Popular with readers who love {genre_label}."
+
+
 def _enrich_recommendations(recs_df: pd.DataFrame, meta_lookup: Dict[int, Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Attach tags, publication year, and ratings count to recommendation rows."""
+    """Attach tags, publication year, ratings count, and reader-friendly reason."""
     if recs_df.empty:
         return []
     recs_df = recs_df.copy()
@@ -388,6 +458,7 @@ def _enrich_recommendations(recs_df: pd.DataFrame, meta_lookup: Dict[int, Dict[s
     recs_df["ratings_count"] = recs_df["book_id"].map(
         lambda bid: meta_lookup.get(int(bid), {}).get("ratings_count", 0)
     )
+    recs_df["reason"] = recs_df.apply(_compute_human_reason, axis=1)
     return sanitize_records(recs_df)
 
 
@@ -503,6 +574,24 @@ def submit_user_rating(payload: RatingRequest):
         "total_rated": len(rated),
         "top_taste_terms": _top_cbf_terms_for_user(payload.user_id, engine),
     }
+
+
+@app.post("/api/reviews")
+def submit_book_review(payload: ReviewRequest):
+    """Save a written reader review + star rating in SQLite and update user ML models."""
+    engine = get_engine()
+    review = add_book_review(
+        user_id=payload.user_id,
+        book_id=payload.book_id,
+        author_name=payload.author_name,
+        rating=payload.rating,
+        comment=payload.comment,
+        db_path=DB_PATH,
+    )
+    event_type = "high_rating" if payload.rating >= 4.0 else "click"
+    engine["beh_engine"].log_event(payload.user_id, payload.book_id, event_type)
+    _sync_user_cbf_profile(payload.user_id, engine)
+    return {"status": "published", "review": review}
 
 
 @app.get("/api/recommendations/user/{user_id}")

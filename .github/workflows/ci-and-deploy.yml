@@ -38,7 +38,7 @@ jobs:
 
       - name: Compile-check all Python files
         run: |
-          python -m py_compile src/*.py app/*.py
+          python -m py_compile src/*.py src/routes/*.py app/*.py
 
       - name: Verify Frontend, Static Bundle & Reports exist
         run: |
@@ -51,7 +51,7 @@ jobs:
           test -f reports/results.csv
 
   deploy-pages:
-    name: Deploy BookMind Neural Studio to GitHub Pages (Free)
+    name: Deploy BookVerse to GitHub Pages (Free)
     needs: verify
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest

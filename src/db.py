@@ -241,28 +241,9 @@ def get_books_metadata(book_ids: List[int], db_path: Union[str, Path] = DB_PATH)
 
 
 def ensure_users_table(db_path: Union[str, Path] = DB_PATH) -> None:
-    """Create the product users table if missing and seed autoincrement offset at 100001."""
-    conn = get_connection(db_path)
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE NOT NULL,
-            display_name TEXT NOT NULL,
-            email TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            salt TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        );
-    """)
-    # Ensure registered product accounts never collide with Goodbooks dataset IDs (1..53424)
-    cur.execute("SELECT MAX(user_id) FROM users")
-    max_uid = cur.fetchone()[0]
-    if max_uid is None:
-        cur.execute("INSERT OR IGNORE INTO sqlite_sequence (name, seq) VALUES ('users', 100000)")
-        cur.execute("UPDATE sqlite_sequence SET seq = MAX(seq, 100000) WHERE name = 'users'")
-    conn.commit()
-    conn.close()
+    """Apply safe schema migrations ensuring users, wishlist, preferences & reviews exist."""
+    from src.models_db import migrate_schema
+    migrate_schema(db_path)
 
 
 def _hash_password(password: str, salt: str) -> str:
@@ -274,6 +255,7 @@ def create_user_account(
     display_name: str,
     email: str,
     password: str,
+    role: str = "user",
     db_path: Union[str, Path] = DB_PATH
 ) -> Dict[str, Union[int, str]]:
     """Register a new product user in SQLite and return profile metadata."""
@@ -286,12 +268,20 @@ def create_user_account(
     try:
         cur.execute(
             """
-            INSERT INTO users (username, display_name, email, password_hash, salt, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO users (username, display_name, email, password_hash, salt, role, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (username.strip().lower(), display_name.strip(), email.strip().lower(), pwd_hash, salt, ts)
+            (username.strip().lower(), display_name.strip(), email.strip().lower(), pwd_hash, salt, role, ts)
         )
         uid = int(cur.lastrowid)
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO user_preferences
+            (user_id, favourite_genres, favourite_authors, preferred_categories, reading_interests, onboarding_completed, updated_at)
+            VALUES (?, '[]', '[]', '[]', '[]', 0, ?)
+            """,
+            (uid, ts)
+        )
         conn.commit()
     finally:
         conn.close()
@@ -300,6 +290,7 @@ def create_user_account(
         "username": username.strip().lower(),
         "display_name": display_name.strip(),
         "email": email.strip().lower(),
+        "role": role,
         "created_at": ts
     }
 
@@ -311,7 +302,7 @@ def authenticate_user(identifier: str, password: str, db_path: Union[str, Path] 
     conn = get_connection(db_path)
     cur = conn.cursor()
     cur.execute(
-        "SELECT user_id, username, display_name, email, password_hash, salt, created_at FROM users WHERE username = ? OR email = ?",
+        "SELECT user_id, username, display_name, email, password_hash, salt, role, created_at FROM users WHERE username = ? OR email = ?",
         (ident, ident)
     )
     row = cur.fetchone()
@@ -325,6 +316,7 @@ def authenticate_user(identifier: str, password: str, db_path: Union[str, Path] 
         "username": row["username"],
         "display_name": row["display_name"],
         "email": row["email"],
+        "role": row["role"] or "user",
         "created_at": row["created_at"]
     }
 

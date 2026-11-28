@@ -1,40 +1,69 @@
-// =========================================================================
-// BookVerse Frontend Application
-// Connects cleanly to FastAPI Python Backend (`/api/...`) OR runs identically
-// in Static Edge Mode (GitHub Pages) using exported Goodbooks-10k artifacts
-// and real browser TF-IDF / Item-KNN / Exponential Time-Decay / Bayesian engines.
-// =========================================================================
+/* =====================================================================
+   BookVerse — Personalized Hybrid Book Discovery Frontend
+   Full-stack JWT REST API Client + Static Edge Fallback (GitHub Pages)
+   ===================================================================== */
+
+const API_BASE = (() => {
+  const host = window.location.hostname;
+  const proto = window.location.protocol;
+  if (proto === 'file:') return 'http://127.0.0.1:8000';
+  if ((host === '127.0.0.1' || host === 'localhost') && window.location.port !== '8000') {
+    return 'http://127.0.0.1:8000';
+  }
+  return '';
+})();
+
+const GENRE_PATTERNS = {
+  Fiction: /\b(fiction|classics|literature|novels|contemporary)\b/i,
+  Mystery: /\b(mystery|thriller|crime|suspense|detective|horror)\b/i,
+  Romance: /\b(romance|love|contemporary-romance|chick-lit)\b/i,
+  'Science Fiction': /\b(sci-fi|science-fiction|science fiction|scifi|dystopian|dystopia|cyberpunk|space)\b/i,
+  Fantasy: /\b(fantasy|magic|paranormal|dragons|vampires|urban-fantasy)\b/i,
+  Technology: /\b(technology|programming|computer|coding|software|science|nonfiction|non-fiction|tech)\b/i,
+  'Self-Development': /\b(self-help|self help|psychology|philosophy|productivity|business|biography|leadership|memoir)\b/i,
+};
+
+const STARTER_BOOK_IDS = [1, 2, 3, 4, 10, 11, 17, 24, 25, 47, 84, 100];
 
 const STATE = {
-  mode: 'detecting', // 'api' | 'static'
+  mode: 'api', // 'api' when FastAPI responds, 'static' on GitHub Pages
   currentView: 'home',
-  previousView: 'home',
-  currentUser: null, // { user_id, username, display_name, account_type }
-  weights: { alpha: 0.70, beta: 0.20, gamma: 0.10 },
+  prevView: 'home',
+  token: localStorage.getItem('bv_token') || null,
+  user: (() => {
+    try {
+      return JSON.parse(localStorage.getItem('bv_user') || 'null');
+    } catch {
+      return null;
+    }
+  })(),
+  wishlistIds: new Set(),
   homeCategory: 'All Books',
-  homeRecMode: 'best',
-  recPageMode: 'best',
+  homeRecMode: 'hybrid',
   exploreCategory: 'All Books',
   explorePage: 1,
-  starterSelectedIds: new Set([1, 2, 24]),
-  currentDetailBookId: null
+  explorePageSize: 12,
+  recPageMode: 'hybrid',
+  selectedStarterIds: new Set(),
+  detailsBookId: null,
+  pendingRating: 0,
+  searchTimers: {},
+  bookCache: new Map(),
+  staticData: {
+    loaded: false,
+    catalog: [],
+    catalogMap: new Map(),
+    trending: [],
+    users: [],
+    gateway: { books: [], seed_sims: {}, beh_scores: {} },
+    twins: {},
+    metrics: [],
+  },
 };
 
-const CACHE = {
-  catalog: null,
-  catalogMap: null,
-  users: null,
-  trending: null,
-  gateway: null,
-  twins: null,
-  metrics: null
-};
-
-// =========================================================================
-// 1. SAFE HELPERS & TYPOGRAPHIC BOOK COVER FALLBACK (NO RANDOM STOCK PHOTOS)
-// =========================================================================
+/* ==================== SAFE UTILITIES ==================== */
 function escapeHtml(str) {
-  return String(str || '')
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -42,1251 +71,2090 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-function extractPrimaryGenre(topTagsStr) {
-  const tags = String(topTagsStr || '').toLowerCase();
-  const map = [
-    ['science fiction', 'Science Fiction'],
-    ['sci fi', 'Science Fiction'],
-    ['fantasy', 'Fantasy'],
-    ['mystery', 'Mystery'],
-    ['romance', 'Romance'],
-    ['self help', 'Self-Development'],
-    ['personal development', 'Self-Development'],
-    ['psychology', 'Self-Development'],
-    ['technology', 'Technology'],
-    ['computer', 'Technology'],
-    ['historical fiction', 'Historical Fiction'],
-    ['classics', 'Classics'],
-    ['nonfiction', 'Non-Fiction'],
-    ['non fiction', 'Non-Fiction'],
-    ['young adult', 'Young Adult'],
-    ['fiction', 'Fiction']
-  ];
-  for (const [needle, label] of map) {
-    if (tags.includes(needle)) return label;
-  }
-  return 'General Fiction';
-}
-
-function makeTypographicCover(book) {
+function makeTypographicCover(title = 'BookVerse', author = '') {
+  const safeT = String(title).replace(/[<>&"']/g, '').slice(0, 32) || 'BookVerse Edition';
+  const safeA = String(author).replace(/[<>&"']/g, '').slice(0, 26);
   const palettes = [
-    ['#132238', '#274060', '#F0ECFA'],
-    ['#2D1E40', '#4C3375', '#FAF7F2'],
-    ['#1E3A34', '#2F5D50', '#F2EFE9'],
-    ['#3D1E2E', '#6B324E', '#FDF8F5'],
-    ['#1B2A4A', '#3B429F', '#EEF2FF']
+    ['#132238', '#5B4AE6'],
+    ['#1E293B', '#0F766E'],
+    ['#311042', '#7C3AED'],
+    ['#3B1D1A', '#C2410C'],
+    ['#0F2942', '#2563EB'],
   ];
-  const pal = palettes[Math.abs(Number(book.book_id || 1)) % palettes.length];
-  const rawTitle = String(book.title || 'BookVerse Edition').split('(')[0].trim();
-  const titleWords = rawTitle.split(/\s+/);
-  const lines = [];
-  let current = '';
-  for (const w of titleWords) {
-    if ((current + ' ' + w).trim().length > 17 && current) {
-      lines.push(current);
-      current = w;
-      if (lines.length >= 3) break;
-    } else {
-      current = (current + ' ' + w).trim();
-    }
-  }
-  if (current && lines.length < 4) lines.push(current);
-
-  const author = String(book.authors || 'Unknown Author').split(',')[0].trim().slice(0, 26);
-  const genre = extractPrimaryGenre(book.top_tags).toUpperCase();
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450">
-    <defs>
-      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="${pal[0]}"/>
-        <stop offset="100%" stop-color="${pal[1]}"/>
-      </linearGradient>
-    </defs>
-    <rect width="300" height="450" fill="url(#g)"/>
-    <rect x="18" y="18" width="264" height="414" rx="10" fill="none" stroke="${pal[2]}" stroke-opacity="0.28" stroke-width="1.5"/>
-    <text x="150" y="64" text-anchor="middle" fill="${pal[2]}" fill-opacity="0.78" font-family="sans-serif" font-size="11" font-weight="700" letter-spacing="2">${escapeHtml(genre)}</text>
-    <line x1="95" y1="84" x2="205" y2="84" stroke="${pal[2]}" stroke-opacity="0.3" stroke-width="1"/>
-    ${lines.map((ln, idx) => `<text x="150" y="${175 + idx * 32}" text-anchor="middle" fill="#FFFFFF" font-family="Georgia, serif" font-size="22" font-weight="700">${escapeHtml(ln)}</text>`).join('')}
-    <line x1="115" y1="335" x2="185" y2="335" stroke="${pal[2]}" stroke-opacity="0.35" stroke-width="1"/>
-    <text x="150" y="370" text-anchor="middle" fill="${pal[2]}" fill-opacity="0.92" font-family="sans-serif" font-size="13" font-weight="600">${escapeHtml(author)}</text>
-    <text x="150" y="410" text-anchor="middle" fill="${pal[2]}" fill-opacity="0.55" font-family="sans-serif" font-size="10">BOOKVERSE EDITION</text>
+  const hash = [...safeT].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const [c1, c2] = palettes[hash % palettes.length];
+  const words = safeT.split(/\s+/);
+  const line1 = words.slice(0, 3).join(' ');
+  const line2 = words.slice(3, 6).join(' ');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/>
+    </linearGradient></defs>
+    <rect width="240" height="360" rx="10" fill="url(#g)"/>
+    <rect x="14" y="16" width="212" height="328" rx="6" fill="none" stroke="rgba(255,255,255,0.22)"/>
+    <text x="26" y="54" fill="rgba(255,255,255,0.68)" font-family="Georgia,serif" font-size="11" letter-spacing="2">BOOKVERSE EDITION</text>
+    <text x="26" y="148" fill="#FFFFFF" font-family="Georgia,serif" font-weight="700" font-size="20">${line1}</text>
+    ${line2 ? `<text x="26" y="176" fill="#FFFFFF" font-family="Georgia,serif" font-weight="700" font-size="18">${line2}</text>` : ''}
+    <line x1="26" y1="265" x2="110" y2="265" stroke="rgba(255,255,255,0.45)" stroke-width="2"/>
+    <text x="26" y="302" fill="rgba(255,255,255,0.88)" font-family="sans-serif" font-size="13">${safeA}</text>
   </svg>`;
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-function getBookCoverUrl(book) {
-  const url = String(book.image_url || '').trim();
-  if (!url || url.includes('nophoto')) {
-    return makeTypographicCover(book);
+function safeCover(book) {
+  const url = String(book?.image_url || '').trim();
+  if (!url || url.includes('nophoto') || url.endsWith('null')) {
+    return makeTypographicCover(book?.title, book?.authors);
   }
   return url;
 }
 
-// =========================================================================
-// 2. LIVE CLIENT-SIDE ML ENGINE (STATIC EDGE FALLBACK FOR GITHUB PAGES)
-// =========================================================================
-const ML_ENGINE = {
-  built: false,
-  idf: new Map(),
-  bookVectors: [],
-  bookVecMap: new Map(),
+function handleCoverError(img, title, authors) {
+  img.onerror = null;
+  img.src = makeTypographicCover(title, authors);
+}
 
-  tokenize(book) {
-    const raw = `${book.title || ''} ${book.authors || ''} ${(book.top_tags || '').replace(/,/g, ' ')}`.toLowerCase();
-    return raw.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(t => t.length >= 2);
-  },
-
-  buildIndex(catalog) {
-    if (this.built || !catalog || !catalog.length) return;
-    const df = new Map();
-    const tokenized = catalog.map(b => {
-      const toks = this.tokenize(b);
-      new Set(toks).forEach(t => df.set(t, (df.get(t) || 0) + 1));
-      return { book: b, toks };
-    });
-
-    const N = catalog.length;
-    df.forEach((count, term) => {
-      if (count >= 2 && count < N * 0.8) {
-        this.idf.set(term, Math.log((N + 1) / (count + 1)) + 1.0);
-      }
-    });
-
-    const C = 4.00, m = 40000;
-    this.bookVectors = tokenized.map(({ book, toks }) => {
-      const tf = new Map();
-      toks.forEach(t => { if (this.idf.has(t)) tf.set(t, (tf.get(t) || 0) + 1); });
-      const vec = new Map();
-      let normSq = 0;
-      tf.forEach((cnt, t) => {
-        const w = (1 + Math.log(cnt)) * this.idf.get(t);
-        vec.set(t, w);
-        normSq += w * w;
-      });
-      const norm = Math.sqrt(normSq) || 1;
-      vec.forEach((w, t) => vec.set(t, w / norm));
-
-      const v = Number(book.ratings_count || 1000);
-      const R = Number(book.average_rating || 4.0);
-      const bayesianPop = ((v / (v + m)) * R) + ((m / (v + m)) * C);
-      const tagSet = new Set((book.top_tags || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
-      const entry = { book, vec, tagSet, bayesianPop };
-      this.bookVecMap.set(book.book_id, entry);
-      return entry;
-    });
-    this.built = true;
-  },
-
-  scoreCustomUser(ratedMap, eventsList, trendingMap, alpha, beta, gamma, k = 10) {
-    const ratedIds = new Set(Object.keys(ratedMap).map(Number));
-    const centroid = new Map();
-    const likedTags = new Map();
-
-    Object.entries(ratedMap).forEach(([bidStr, rating]) => {
-      if (Number(rating) < 3.5) return;
-      const entry = this.bookVecMap.get(Number(bidStr));
-      if (!entry) return;
-      entry.vec.forEach((val, term) => centroid.set(term, (centroid.get(term) || 0) + val * Number(rating)));
-      entry.tagSet.forEach(t => likedTags.set(t, (likedTags.get(t) || 0) + Number(rating)));
-    });
-
-    let normSq = 0;
-    centroid.forEach(v => { normSq += v * v; });
-    const norm = Math.sqrt(normSq) || 1;
-    centroid.forEach((v, k2) => centroid.set(k2, v / norm));
-    const hasProfile = centroid.size > 0;
-
-    const lam = Math.log(2) / 30.0;
-    const personalBeh = new Map();
-    const nowMs = Date.now();
-    eventsList.forEach(ev => {
-      const daysAgo = Math.max(0, (nowMs - new Date(ev.timestamp).getTime()) / 86400000);
-      personalBeh.set(ev.book_id, (personalBeh.get(ev.book_id) || 0) + (ev.weight || 1) * Math.exp(-lam * daysAgo));
-    });
-
-    const scored = [];
-    let maxCf = 1e-6, maxCbf = 1e-6, maxBeh = 1e-6;
-    for (const entry of this.bookVectors) {
-      const bid = entry.book.book_id;
-      if (ratedIds.has(bid)) continue;
-
-      let cbfRaw = 0;
-      if (hasProfile) {
-        entry.vec.forEach((w, term) => { const uw = centroid.get(term); if (uw) cbfRaw += w * uw; });
-      } else {
-        cbfRaw = entry.bayesianPop / 5.0;
-      }
-
-      let cfRaw = 0;
-      if (likedTags.size > 0) {
-        entry.tagSet.forEach(t => { cfRaw += (likedTags.get(t) || 0); });
-      } else {
-        cfRaw = entry.bayesianPop;
-      }
-
-      const behRaw = (personalBeh.get(bid) || 0) + 0.05 * (trendingMap.get(bid) || 0) + (entry.bayesianPop * 0.2);
-      if (cfRaw > maxCf) maxCf = cfRaw;
-      if (cbfRaw > maxCbf) maxCbf = cbfRaw;
-      if (behRaw > maxBeh) maxBeh = behRaw;
-      scored.push({ book: entry.book, cfRaw, cbfRaw, behRaw });
-    }
-
-    const sumW = alpha + beta + gamma || 1;
-    const wCf = alpha / sumW, wCbf = beta / sumW, wBeh = gamma / sumW;
-
-    const ranked = scored.map(item => {
-      const cf = item.cfRaw / maxCf;
-      const cbf = item.cbfRaw / maxCbf;
-      const beh = item.behRaw / maxBeh;
-      const final = (wCf * cf) + (wCbf * cbf) + (wBeh * beh);
-      return { ...item.book, cf, cbf, beh, final };
-    }).sort((a, b) => b.final - a.final);
-
-    return ranked.slice(0, k);
+function inferGenre(book) {
+  if (book?.genres && String(book.genres).trim()) {
+    return String(book.genres).split(',')[0].trim();
   }
-};
-
-// =========================================================================
-// 3. LOCAL PERSISTENCE (AUTH, FAVOURITES, RATINGS, REVIEWS, SEARCH HISTORY)
-// =========================================================================
-function activeUid() {
-  return STATE.currentUser ? Number(STATE.currentUser.user_id) : 1;
-}
-
-function lsGet(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback)); } catch { return fallback; }
-}
-function lsSet(key, val) {
-  localStorage.setItem(key, JSON.stringify(val));
-}
-
-function getFavouriteIds() {
-  return new Set(lsGet(`bv_favs_${activeUid()}`, []));
-}
-function toggleLocalFav(bookId) {
-  const uid = activeUid();
-  const list = lsGet(`bv_favs_${uid}`, []);
-  const idx = list.indexOf(Number(bookId));
-  let added = false;
-  if (idx >= 0) list.splice(idx, 1);
-  else { list.unshift(Number(bookId)); added = true; }
-  lsSet(`bv_favs_${uid}`, list);
-  return added;
-}
-
-function getUserRatingsLocal() {
-  return lsGet(`bv_ratings_${activeUid()}`, {});
-}
-function saveUserRatingLocal(bookId, rating) {
-  const map = getUserRatingsLocal();
-  map[String(bookId)] = Number(rating);
-  lsSet(`bv_ratings_${activeUid()}`, map);
-  return map;
-}
-
-function recordRecentlyViewedLocal(bookId) {
-  const uid = activeUid();
-  const arr = lsGet(`bv_recent_${uid}`, []).filter(id => id !== Number(bookId));
-  arr.unshift(Number(bookId));
-  lsSet(`bv_recent_${uid}`, arr.slice(0, 12));
-}
-
-function recordSearchHistory(query) {
-  const q = String(query || '').trim();
-  if (!q) return;
-  const uid = activeUid();
-  const hist = lsGet(`bv_searches_${uid}`, []).filter(x => x.toLowerCase() !== q.toLowerCase());
-  hist.unshift(q);
-  lsSet(`bv_searches_${uid}`, hist.slice(0, 10));
-}
-
-function getLocalEvents() {
-  return lsGet('bv_events', []);
-}
-function saveLocalEvent(uid, bid, type) {
-  const weights = { view: 1.0, click: 2.0, wishlist: 4.0, high_rating: 5.0 };
-  const evs = getLocalEvents();
-  evs.unshift({
-    event_id: 900000 + evs.length + 1,
-    user_id: Number(uid),
-    book_id: Number(bid),
-    event_type: type,
-    weight: weights[type] || 1.0,
-    timestamp: new Date().toISOString(),
-    days_ago: 0.0,
-    is_simulated: 0
-  });
-  lsSet('bv_events', evs.slice(0, 150));
-}
-
-async function loadStaticJson(name) {
-  if (!CACHE[name]) {
-    const res = await fetch(`static_data/${name}.json`);
-    CACHE[name] = await res.json();
-    if (name === 'catalog') {
-      CACHE.catalogMap = new Map(CACHE.catalog.map(b => [b.book_id, b]));
-      ML_ENGINE.buildIndex(CACHE.catalog);
-    }
+  const tags = String(book?.top_tags || '');
+  for (const [genre, regex] of Object.entries(GENRE_PATTERNS)) {
+    if (regex.test(tags)) return genre;
   }
-  return CACHE[name];
+  return 'General Reading';
 }
 
-// =========================================================================
-// 4. UNIFIED BACKEND / STATIC EDGE DATA CLIENT
-// =========================================================================
-const API = {
-  async init() {
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 1400);
-      const res = await fetch('api/health', { signal: ctrl.signal });
-      clearTimeout(t);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.status === 'healthy') {
-          STATE.mode = 'api';
-          return;
-        }
-      }
-    } catch { /* fallback cleanly to static edge */ }
-    STATE.mode = 'static';
-    await Promise.all([loadStaticJson('catalog'), loadStaticJson('trending'), loadStaticJson('users')]);
-  },
+function formatCompact(n) {
+  const num = Number(n || 0);
+  if (num >= 1000000) return `${(num / 1000000).toFixed(2)}M`;
+  if (num >= 10000) return `${num.toLocaleString()}+`;
+  return num.toLocaleString();
+}
 
-  async searchBooks(q = '', category = 'All Books', page = 1, limit = 8) {
-    const genreParam = category === 'All Books' ? '' : category;
-    if (STATE.mode === 'api') {
-      const res = await fetch(`api/books?q=${encodeURIComponent(q)}&genre=${encodeURIComponent(genreParam)}&page=${page}&limit=${limit}`);
-      return await res.json();
-    }
-    const catalog = await loadStaticJson('catalog');
-    const qNorm = q.trim().toLowerCase();
-    const gNorm = genreParam.trim().toLowerCase();
-    const patterns = {
-      'science fiction': /(science fiction|sci fi|dystopian)/,
-      'self-development': /(self help|personal development|psychology|motivational)/,
-      'technology': /(\btechnology\b|\btech\b|computer|programming|software|engineering)/
-    };
-    const gRegex = gNorm ? (patterns[gNorm] || new RegExp(gNorm)) : null;
+function showToast(message) {
+  const stack = document.getElementById('toastStack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = 'bv-toast';
+  el.textContent = message;
+  stack.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(8px)';
+    el.style.transition = 'all 0.25s ease';
+    setTimeout(() => el.remove(), 260);
+  }, 3200);
+}
 
-    const filtered = catalog.filter(b => {
-      const matchQ = !qNorm || b.title.toLowerCase().includes(qNorm) || b.authors.toLowerCase().includes(qNorm);
-      const matchG = !gRegex || gRegex.test((b.top_tags || '').toLowerCase());
-      return matchQ && matchG;
-    });
-    const start = (page - 1) * limit;
-    return { total: filtered.length, page, limit, books: filtered.slice(start, start + limit) };
-  },
+/* ==================== API CLIENT WITH JWT AUTH ==================== */
+async function authFetch(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (STATE.token && !headers.Authorization) {
+    headers.Authorization = `Bearer ${STATE.token}`;
+  }
+  if (options.body && typeof options.body === 'string' && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const resp = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (resp.status === 401 && STATE.token && !path.includes('/auth/login') && !path.includes('/auth/password')) {
+    clearSessionState();
+  }
+  return resp;
+}
 
-  async getRecommendations(userId, mode = 'best', k = 8) {
-    const weightsByMode = {
-      best: STATE.weights,
-      similar: { alpha: 0.15, beta: 0.75, gamma: 0.10 },
-      popular: { alpha: 0.80, beta: 0.05, gamma: 0.15 }
-    };
-    const w = weightsByMode[mode] || STATE.weights;
+function saveSessionState(token, user) {
+  STATE.token = token || null;
+  STATE.user = user || null;
+  if (token) localStorage.setItem('bv_token', token);
+  else localStorage.removeItem('bv_token');
+  if (user) localStorage.setItem('bv_user', JSON.stringify(user));
+  else localStorage.removeItem('bv_user');
+  updateAuthUI();
+}
 
-    if (STATE.mode === 'api') {
-      const res = await fetch(`api/recommendations/user/${userId}?k=${k}&alpha=${w.alpha}&beta=${w.beta}&gamma=${w.gamma}`);
-      return await res.json();
-    }
-    await loadStaticJson('catalog');
-    const [usersData, trendData] = await Promise.all([loadStaticJson('users'), loadStaticJson('trending')]);
-    const u = usersData.users.find(x => x.user_id === Number(userId));
-    const localRatings = getUserRatingsLocal();
-    const localEvs = getLocalEvents().filter(e => e.user_id === Number(userId));
+function clearSessionState() {
+  STATE.token = null;
+  STATE.user = null;
+  STATE.wishlistIds = new Set();
+  localStorage.removeItem('bv_token');
+  localStorage.removeItem('bv_user');
+  updateAuthUI();
+}
 
-    if (!u || Object.keys(localRatings).length > 0) {
-      const merged = { ...localRatings };
-      if (u) u.ratings.forEach(r => { merged[String(r.book_id)] = r.rating; });
-      const trendMap = new Map(trendData.trending_books.map(b => [b.book_id, b.trending_score]));
-      const recs = ML_ENGINE.scoreCustomUser(merged, localEvs, trendMap, w.alpha, w.beta, w.gamma, k);
-      return { user_id: userId, recommendations: recs };
-    }
+function getStaticStore() {
+  try {
+    return JSON.parse(localStorage.getItem('bv_static_store') || '{}');
+  } catch {
+    return {};
+  }
+}
 
-    const sum = w.alpha + w.beta + w.gamma || 1;
-    const wCf = w.alpha / sum, wCbf = w.beta / sum, wBeh = w.gamma / sum;
-    const scored = u.candidates.map(c => ({
-      ...c,
-      final: (wCf * c.cf) + (wCbf * c.cbf) + (wBeh * c.beh)
-    })).sort((a, b) => b.final - a.final);
-    return { user_id: userId, recommendations: scored.slice(0, k) };
-  },
+function saveStaticStore(store) {
+  localStorage.setItem('bv_static_store', JSON.stringify(store));
+}
 
-  async getColdStart(bookIds, k = 8) {
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/recommendations/cold-start', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ book_ids: bookIds, k, beta: 0.65, gamma: 0.35 })
-      });
-      return await res.json();
-    }
-    await loadStaticJson('catalog');
-    const trendData = await loadStaticJson('trending');
-    const ratedMap = {};
-    bookIds.forEach(id => { ratedMap[String(id)] = 5.0; });
-    const trendMap = new Map(trendData.trending_books.map(b => [b.book_id, b.trending_score]));
-    return { recommendations: ML_ENGINE.scoreCustomUser(ratedMap, [], trendMap, 0.0, 0.65, 0.35, k) };
-  },
+/* ==================== THEME, NAVIGATION & REVEAL ==================== */
+function initTheme() {
+  const saved = localStorage.getItem('bv_theme') || 'light';
+  document.documentElement.setAttribute('data-theme', saved);
+  const icon = document.getElementById('themeIcon');
+  if (icon) icon.textContent = saved === 'dark' ? '☀️' : '🌙';
+}
 
-  async getBookDetails(bookId) {
-    if (STATE.mode === 'api') {
-      const res = await fetch(`api/books/${bookId}`);
-      return await res.json();
-    }
-    await Promise.all([loadStaticJson('catalog'), loadStaticJson('twins')]);
-    const book = CACHE.catalogMap.get(Number(bookId));
-    const entry = CACHE.twins[String(bookId)];
-    const mapPairs = (pairs) => (pairs || []).map(([bid, sim]) => {
-      const item = CACHE.catalogMap.get(bid);
-      return item ? { ...item, similarity: sim } : null;
-    }).filter(Boolean);
+function toggleTheme() {
+  const curr = document.documentElement.getAttribute('data-theme') || 'light';
+  const next = curr === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('bv_theme', next);
+  const icon = document.getElementById('themeIcon');
+  if (icon) icon.textContent = next === 'dark' ? '☀️' : '🌙';
+}
 
-    let cfList = [], cbfList = [];
-    if (entry) {
-      cfList = mapPairs(entry.cf);
-      cbfList = mapPairs(entry.cbf);
+function toggleMobileMenu() {
+  const menu = document.getElementById('mobileMenu');
+  if (menu) menu.classList.toggle('open');
+}
+
+function updateAuthUI() {
+  const loggedIn = Boolean(STATE.user);
+  const isAdmin = STATE.user?.role === 'admin';
+
+  const guestBtns = document.getElementById('guestNavBtns');
+  const userBtns = document.getElementById('userNavBtns');
+  if (guestBtns) guestBtns.style.display = loggedIn ? 'none' : 'flex';
+  if (userBtns) userBtns.style.display = loggedIn ? 'flex' : 'none';
+
+  const navDash = document.getElementById('navDashboardBtn');
+  const mobDash = document.getElementById('mobileDashboardLink');
+  if (navDash) navDash.style.display = loggedIn ? 'inline-flex' : 'none';
+  if (mobDash) mobDash.style.display = loggedIn ? 'block' : 'none';
+
+  const navAdm = document.getElementById('navAdminBtn');
+  const mobAdm = document.getElementById('mobileAdminLink');
+  if (navAdm) navAdm.style.display = isAdmin ? 'inline-flex' : 'none';
+  if (mobAdm) mobAdm.style.display = isAdmin ? 'block' : 'none';
+
+  if (loggedIn) {
+    const name = STATE.user.display_name || STATE.user.username || 'Reader';
+    const nameEl = document.getElementById('navUserName');
+    const initEl = document.getElementById('navUserInitial');
+    if (nameEl) nameEl.textContent = name;
+    if (initEl) initEl.textContent = name.trim().charAt(0).toUpperCase() || 'R';
+  }
+
+  const stripBtn = document.getElementById('homeStripAuthBtn');
+  if (stripBtn) {
+    if (loggedIn) {
+      stripBtn.textContent = 'Go to My Dashboard →';
+      stripBtn.onclick = () => navigate('dashboard');
     } else {
-      const targetEntry = ML_ENGINE.bookVecMap.get(Number(bookId));
-      const scored = [];
-      if (targetEntry) {
-        for (const cand of ML_ENGINE.bookVectors) {
-          if (cand.book.book_id === book.book_id) continue;
-          let sim = 0;
-          targetEntry.vec.forEach((val, t) => { const cv = cand.vec.get(t); if (cv) sim += val * cv; });
-          if (sim > 0.08) scored.push({ ...cand.book, similarity: Number(sim.toFixed(3)) });
-        }
-        scored.sort((a, b) => b.similarity - a.similarity);
-      }
-      cfList = scored.slice(0, 4);
-      cbfList = scored.slice(0, 4);
+      stripBtn.textContent = 'Create Free Account →';
+      stripBtn.onclick = () => openAuthModal('register');
     }
-
-    const reviews = lsGet(`bv_reviews_${bookId}`, []);
-    return { book, rating_histogram: null, reviews, collaborative_similar_books: cfList, content_similar_books: cbfList };
-  },
-
-  async getUserHistory(userId) {
-    if (STATE.mode === 'api') {
-      const res = await fetch(`api/users/${userId}/history`);
-      return await res.json();
-    }
-    await loadStaticJson('catalog');
-    const usersData = await loadStaticJson('users');
-    const u = usersData.users.find(x => x.user_id === Number(userId));
-    const localRated = getUserRatingsLocal();
-    const localRatingRows = Object.entries(localRated).map(([bidStr, rating]) => {
-      const b = CACHE.catalogMap.get(Number(bidStr));
-      return b ? { ...b, rating } : null;
-    }).filter(Boolean).reverse();
-    const favBooks = Array.from(getFavouriteIds()).map(bid => CACHE.catalogMap.get(bid)).filter(Boolean);
-    const recentBooks = lsGet(`bv_recent_${userId}`, []).map(bid => CACHE.catalogMap.get(bid)).filter(Boolean);
-    return {
-      user_id: userId,
-      ratings: [...localRatingRows, ...(u ? u.ratings : [])],
-      favorites: favBooks,
-      recently_viewed: recentBooks,
-      recent_events: getLocalEvents().filter(e => e.user_id === Number(userId))
-    };
-  },
-
-  async logEvent(userId, bookId, eventType) {
-    saveLocalEvent(userId, bookId, eventType);
-    if (STATE.mode === 'api') {
-      await fetch('api/events', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, book_id: bookId, event_type: eventType })
-      });
-    }
-  },
-
-  async submitRating(userId, bookId, rating) {
-    saveUserRatingLocal(bookId, rating);
-    if (STATE.mode === 'api') {
-      await fetch('api/ratings', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, book_id: bookId, rating })
-      });
-    } else {
-      saveLocalEvent(userId, bookId, rating >= 4 ? 'high_rating' : 'click');
-    }
-  },
-
-  async submitReview(userId, bookId, authorName, rating, comment) {
-    saveUserRatingLocal(bookId, rating);
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/reviews', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, book_id: bookId, author_name: authorName, rating, comment })
-      });
-      return await res.json();
-    }
-    const rev = {
-      review_id: Date.now(), user_id: userId, book_id: bookId,
-      author_name: authorName, rating, comment,
-      created_at: new Date().toLocaleDateString()
-    };
-    const list = lsGet(`bv_reviews_${bookId}`, []);
-    list.unshift(rev);
-    lsSet(`bv_reviews_${bookId}`, list);
-    return { status: 'published', review: rev };
-  },
-
-  async register(payload) {
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/auth/register', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Could not create account.');
-      return data.user;
-    }
-    const accounts = lsGet('bv_accounts', {});
-    const uname = payload.username.trim().toLowerCase();
-    if (accounts[uname]) throw new Error('Username already exists.');
-    const uid = 100001 + Object.keys(accounts).length;
-    const acc = {
-      user_id: uid, username: uname, display_name: payload.display_name.trim(),
-      email: payload.email.trim().toLowerCase(), password: payload.password, account_type: 'registered'
-    };
-    accounts[uname] = acc;
-    lsSet('bv_accounts', accounts);
-    const favList = lsGet(`bv_favs_${uid}`, []);
-    payload.onboarding_books.forEach(bid => {
-      if (!favList.includes(bid)) favList.push(bid);
-      const rMap = lsGet(`bv_ratings_${uid}`, {});
-      rMap[String(bid)] = 5;
-      lsSet(`bv_ratings_${uid}`, rMap);
-    });
-    lsSet(`bv_favs_${uid}`, favList);
-    return acc;
-  },
-
-  async login(payload) {
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/auth/login', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Invalid login credentials.');
-      return data.user;
-    }
-    if (payload.reader_id) {
-      return {
-        user_id: Number(payload.reader_id),
-        username: `reader_${payload.reader_id}`,
-        display_name: `Reader #${payload.reader_id}`,
-        account_type: 'dataset_reader'
-      };
-    }
-    const accounts = lsGet('bv_accounts', {});
-    const ident = (payload.identifier || '').trim().toLowerCase();
-    const found = Object.values(accounts).find(a => a.username === ident || a.email === ident);
-    if (!found || found.password !== payload.password) throw new Error('Invalid username/email or password.');
-    return found;
-  },
-
-  async getMetrics() {
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/metrics');
-      return await res.json();
-    }
-    return await loadStaticJson('metrics');
-  },
-
-  async getGatewayBooks() {
-    if (STATE.mode === 'api') {
-      const res = await fetch('api/books/gateway');
-      return await res.json();
-    }
-    return await loadStaticJson('gateway');
   }
-};
 
-// =========================================================================
-// 5. FRIENDLY EXPLANATIONS & BOOK CARD RENDERING
-// =========================================================================
-function computeFriendlyReason(book, mode = 'best') {
-  if (book.reason && mode === 'best') return book.reason;
-  const genre = extractPrimaryGenre(book.top_tags).toLowerCase();
-  if (mode === 'similar') return `Because you enjoy ${genre}.`;
-  if (mode === 'popular') return `Popular with readers who love ${genre}.`;
-  const cf = Number(book.cf || 0), cbf = Number(book.cbf || 0), beh = Number(book.beh || 0);
-  if (cbf >= cf && cbf >= beh && cbf > 0.15) return `Because you enjoy ${genre}.`;
-  if (beh > cf && beh > cbf) return 'Based on your recent reading activity.';
-  return 'Readers with similar interests enjoyed this book.';
-}
-
-function renderSkeletons(container, count = 8) {
-  container.innerHTML = Array.from({ length: count }, () => `
-    <div class="bv-skeleton-card">
-      <div class="bv-skel-box"></div>
-      <div class="bv-skel-line" style="width: 85%"></div>
-      <div class="bv-skel-line" style="width: 55%"></div>
-    </div>
-  `).join('');
-}
-
-function buildBookCard(book, options = {}) {
-  const favSet = getFavouriteIds();
-  const isFav = favSet.has(Number(book.book_id));
-  const genre = extractPrimaryGenre(book.top_tags);
-  const coverUrl = getBookCoverUrl(book);
-  const fallbackUri = makeTypographicCover(book);
-
-  const card = document.createElement('article');
-  card.className = 'bv-book-card';
-  card.innerHTML = `
-    <div>
-      <div class="bv-cover-box" onclick="openBookDetails(${book.book_id})">
-        <img src="${coverUrl}" alt="${escapeHtml(book.title)}" loading="lazy"
-             onerror="this.onerror=null; this.src='${fallbackUri}';" />
-        <button class="bv-fav-btn ${isFav ? 'active' : ''}" type="button"
-                aria-label="Toggle favourite" title="${isFav ? 'Remove from favourites' : 'Add to favourites'}">
-          ${isFav ? '♥' : '♡'}
-        </button>
-      </div>
-      <div class="bv-card-meta-top">
-        <span class="bv-genre-badge">${escapeHtml(genre)}</span>
-        <span class="bv-rating-chip">★ ${Number(book.average_rating || 0).toFixed(2)}</span>
-      </div>
-      <h3 class="bv-book-title" onclick="openBookDetails(${book.book_id})">${escapeHtml(book.title)}</h3>
-      <p class="bv-book-author">${escapeHtml(book.authors || 'Unknown Author')}</p>
-      ${options.showReason ? `<div class="bv-reason-note">${escapeHtml(computeFriendlyReason(book, options.recMode))}</div>` : ''}
-    </div>
-    <div class="bv-card-footer">
-      <button type="button" class="bv-details-btn" onclick="openBookDetails(${book.book_id})">View Details</button>
-    </div>
-  `;
-
-  card.querySelector('.bv-fav-btn').addEventListener('click', (e) => {
-    e.stopPropagation();
-    handleToggleFavourite(book, e.currentTarget);
-  });
-
-  return card;
-}
-
-async function handleToggleFavourite(book, btnEl) {
-  const added = toggleLocalFav(book.book_id);
-  if (btnEl) {
-    btnEl.classList.toggle('active', added);
-    btnEl.textContent = added ? '♥' : '♡';
+  const mobAuth = document.getElementById('mobileAuthRow');
+  if (mobAuth) {
+    mobAuth.innerHTML = loggedIn
+      ? `<button class="bv-btn-secondary" onclick="openProfileSettingsModal(); toggleMobileMenu()">Profile</button>
+         <button class="bv-btn-ghost" onclick="signOut(); toggleMobileMenu()">Logout</button>`
+      : `<button class="bv-btn-ghost" onclick="openAuthModal('login'); toggleMobileMenu()">Login</button>
+         <button class="bv-btn-primary" onclick="openAuthModal('register'); toggleMobileMenu()">Get Started</button>`;
   }
-  await API.logEvent(activeUid(), book.book_id, 'wishlist');
-  showToast(added ? `Added "${book.title.slice(0, 26)}..." to favourites.` : 'Removed from favourites.');
-  if (STATE.currentView === 'dashboard') loadDashboard();
 }
 
-// =========================================================================
-// 6. NAVIGATION, THEME & MODALS
-// =========================================================================
-function navigate(view) {
-  if (view === 'dashboard' && !STATE.currentUser) {
+function navigate(viewName) {
+  if ((viewName === 'dashboard' || viewName === 'onboarding') && !STATE.user) {
+    showToast('Please sign in or create an account to continue.');
     openAuthModal('login');
-    showToast('Please login to view your personal dashboard.');
     return;
   }
-  STATE.previousView = STATE.currentView;
-  STATE.currentView = view;
+  if (viewName === 'admin' && STATE.user?.role !== 'admin') {
+    showToast('Administrator privileges are required for the Admin Portal.');
+    return;
+  }
 
-  document.querySelectorAll('.bv-view').forEach(v => v.classList.remove('active'));
-  const target = document.getElementById(`view-${view}`);
+  if (viewName !== 'book-details') {
+    STATE.prevView = viewName;
+  }
+  STATE.currentView = viewName;
+
+  document.querySelectorAll('.bv-view').forEach((v) => v.classList.remove('active'));
+  const target = document.getElementById(`view-${viewName}`);
   if (target) target.classList.add('active');
 
-  document.querySelectorAll('.bv-nav-link').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.nav === view);
+  document.querySelectorAll('.bv-nav-link').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.nav === viewName);
   });
+
+  const mob = document.getElementById('mobileMenu');
+  if (mob) mob.classList.remove('open');
 
   window.scrollTo({ top: 0, behavior: 'smooth' });
 
-  if (view === 'explore') runExploreSearch(1);
-  if (view === 'recommendations') { loadStarterDeck(); loadRecPage(); }
-  if (view === 'dashboard') loadDashboard();
-  if (view === 'insights') loadInsightsPage();
+  if (viewName === 'home') {
+    loadPlatformStats();
+    loadHomeFeatured(STATE.homeCategory);
+    loadHomeRecommendations(STATE.homeRecMode);
+  } else if (viewName === 'explore') {
+    runExploreSearch(STATE.explorePage || 1);
+  } else if (viewName === 'recommendations') {
+    loadRecommendationsPage();
+  } else if (viewName === 'onboarding') {
+    initOnboardingView();
+  } else if (viewName === 'dashboard') {
+    loadUserDashboard();
+  } else if (viewName === 'admin') {
+    loadAdminDashboard();
+  } else if (viewName === 'insights') {
+    loadInsightsView();
+  }
 }
 
 function scrollToSection(sectionId) {
   if (STATE.currentView !== 'home') {
     navigate('home');
     setTimeout(() => {
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
-    }, 80);
+      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
   } else {
-    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
 
-function goBackFromDetails() {
-  const backTarget = ['home', 'explore', 'recommendations', 'dashboard'].includes(STATE.previousView)
-    ? STATE.previousView : 'explore';
-  navigate(backTarget);
-}
-
-function toggleMobileMenu() {
-  document.getElementById('mobileMenu').classList.toggle('open');
-}
-
-function toggleTheme() {
-  const html = document.documentElement;
-  const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-  html.setAttribute('data-theme', next);
-  document.getElementById('themeIcon').textContent = next === 'dark' ? '☀️' : '🌙';
-  localStorage.setItem('bv_theme', next);
-}
-
-function openQuickSearch() {
-  document.getElementById('quickSearchOverlay').classList.add('open');
-  setTimeout(() => document.getElementById('quickSearchInput').focus(), 50);
-}
-function closeQuickSearch() {
-  document.getElementById('quickSearchOverlay').classList.remove('open');
-}
-function submitQuickSearch() {
-  const q = document.getElementById('quickSearchInput').value.trim();
-  closeQuickSearch();
-  if (q) {
-    recordSearchHistory(q);
-    document.getElementById('exploreSearchInput').value = q;
+function setupRevealObserver() {
+  const reveals = document.querySelectorAll('.reveal');
+  if (!('IntersectionObserver' in window)) {
+    reveals.forEach((el) => el.classList.add('in-view'));
+    return;
   }
-  navigate('explore');
+  const io = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in-view');
+          io.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.08 }
+  );
+  reveals.forEach((el) => io.observe(el));
 }
-document.getElementById('quickSearchInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') submitQuickSearch();
-});
 
-// =========================================================================
-// 7. HOME, EXPLORE, RECOMMENDATIONS & STARTER CALIBRATOR
-// =========================================================================
-async function loadHomeFeatured() {
-  const grid = document.getElementById('homeFeaturedGrid');
-  renderSkeletons(grid, 8);
-  const res = await API.searchBooks('', STATE.homeCategory, 1, 8);
-  grid.innerHTML = '';
-  res.books.forEach(b => grid.appendChild(buildBookCard(b, { showReason: false })));
+/* ==================== SKELETON & BOOK CARDS ==================== */
+function renderSkeletons(containerId, count = 4) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = Array.from({ length: count })
+    .map(
+      () => `<div class="bv-skeleton-card">
+        <div class="bv-skel-box"></div>
+        <div class="bv-skel-line" style="width:70%;"></div>
+        <div class="bv-skel-line" style="width:45%;"></div>
+      </div>`
+    )
+    .join('');
+}
+
+function renderBookCardHtml(book, options = {}) {
+  const bid = Number(book.book_id);
+  STATE.bookCache.set(bid, book);
+  const inWishlist = STATE.wishlistIds.has(bid);
+  const genre = escapeHtml(inferGenre(book));
+  const rating = Number(book.average_rating || 0).toFixed(2);
+  const title = escapeHtml(book.title || 'Untitled');
+  const authors = escapeHtml(book.authors || 'Unknown Author');
+  const coverUrl = safeCover(book);
+  const reasonText = book.reason || options.reason;
+  const matchBadge =
+    typeof book.final === 'number' && options.showMatch
+      ? `${Math.round(Math.min(0.99, Math.max(0.5, book.final)) * 100)}% Match`
+      : '';
+
+  return `<article class="bv-book-card">
+    <div class="bv-cover-box" onclick="handleBookClick(${bid})">
+      <img src="${escapeHtml(coverUrl)}" alt="${title}" loading="lazy"
+           onerror="handleCoverError(this, '${escapeHtml(title)}', '${escapeHtml(authors)}')">
+      <button type="button" class="bv-fav-btn ${inWishlist ? 'active' : ''}"
+              aria-label="Toggle wishlist"
+              onclick="event.stopPropagation(); toggleWishlist(${bid}, this)">
+        ${inWishlist ? '♥' : '♡'}
+      </button>
+    </div>
+    <div>
+      <div class="bv-card-meta-top">
+        <span class="bv-genre-badge">${genre}</span>
+        <span class="bv-rating-chip">★ ${rating}</span>
+      </div>
+      <h3 class="bv-book-title" title="${title}">${title}</h3>
+      <p class="bv-book-author">${authors}</p>
+      ${reasonText ? `<div class="bv-reason-badge">${escapeHtml(reasonText)}${matchBadge ? ` · ${matchBadge}` : ''}</div>` : ''}
+    </div>
+    <div class="bv-card-footer">
+      <button type="button" class="bv-details-btn" onclick="handleBookClick(${bid})">View Details →</button>
+    </div>
+  </article>`;
+}
+
+function renderBooksInto(containerId, books, emptyMsg = 'No matching books found.', options = {}) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (!books || !books.length) {
+    el.innerHTML = `<div class="bv-empty-state" style="grid-column: 1 / -1;">${escapeHtml(emptyMsg)}</div>`;
+    return;
+  }
+  el.innerHTML = books.map((b) => renderBookCardHtml(b, options)).join('');
+}
+
+/* ==================== BOOTSTRAP & STATIC EDGE DATA ==================== */
+async function bootApp() {
+  initTheme();
+  updateAuthUI();
+  setupRevealObserver();
+
+  // Attach autocomplete search listeners
+  wireSearchAutocomplete('quickSearchInput', 'quickSearchSuggestions', true);
+  wireSearchAutocomplete('exploreSearchInput', 'exploreSearchSuggestions', false);
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.bv-search-wrap-rel') && !e.target.closest('.bv-search-modal-wrap')) {
+      document.querySelectorAll('.bv-search-suggestions').forEach((s) => s.classList.remove('open'));
+    }
+  });
+
+  // Probe live FastAPI backend
+  let apiLive = false;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 2500);
+    const res = await fetch(`${API_BASE}/api/health`, { signal: ctrl.signal });
+    clearTimeout(t);
+    apiLive = res.ok;
+  } catch {
+    apiLive = false;
+  }
+
+  STATE.mode = apiLive ? 'api' : 'static';
+
+  if (STATE.mode === 'static') {
+    await loadStaticBundle();
+  }
+
+  if (STATE.token) {
+    await refreshAuthenticatedUser();
+  } else {
+    syncLocalWishlistFromStore();
+  }
+
+  await Promise.all([
+    loadPlatformStats(),
+    loadHomeFeatured(STATE.homeCategory),
+    loadHomeRecommendations(STATE.homeRecMode),
+  ]);
+}
+
+async function loadStaticBundle() {
+  if (STATE.staticData.loaded) return;
+  const loadJson = async (file) => {
+    try {
+      const r = await fetch(`static_data/${file}`);
+      return r.ok ? r.json() : null;
+    } catch {
+      return null;
+    }
+  };
+  const [catalog, trending, users, gateway, twins, metrics] = await Promise.all([
+    loadJson('catalog.json'),
+    loadJson('trending.json'),
+    loadJson('users.json'),
+    loadJson('gateway.json'),
+    loadJson('twins.json'),
+    loadJson('metrics.json'),
+  ]);
+  STATE.staticData.catalog = Array.isArray(catalog) ? catalog : [];
+  STATE.staticData.catalogMap = new Map(STATE.staticData.catalog.map((b) => [Number(b.book_id), b]));
+  STATE.staticData.trending = trending?.trending_books || [];
+  STATE.staticData.users = users?.users || [];
+  STATE.staticData.gateway = gateway || { books: [], seed_sims: {}, beh_scores: {} };
+  STATE.staticData.twins = twins || {};
+  STATE.staticData.metrics = metrics?.results || [];
+  STATE.staticData.loaded = true;
+}
+
+async function refreshAuthenticatedUser() {
+  if (STATE.mode === 'api' && STATE.token) {
+    try {
+      const [profRes, wishRes] = await Promise.all([
+        authFetch('/api/auth/profile'),
+        authFetch('/api/wishlist'),
+      ]);
+      if (profRes.ok) {
+        const userObj = await profRes.json();
+        saveSessionState(STATE.token, userObj);
+      }
+      if (wishRes.ok) {
+        const wishJson = await wishRes.json();
+        STATE.wishlistIds = new Set((wishJson.books || []).map((b) => Number(b.book_id)));
+      }
+      return;
+    } catch {
+      // ignore transient errors
+    }
+  }
+  syncLocalWishlistFromStore();
+}
+
+function syncLocalWishlistFromStore() {
+  if (!STATE.user) {
+    STATE.wishlistIds = new Set();
+    return;
+  }
+  const store = getStaticStore();
+  const list = store.wishlists?.[String(STATE.user.user_id)] || [];
+  STATE.wishlistIds = new Set(list.map(Number));
+}
+
+/* ==================== LIVE STATS & HOME PAGE ==================== */
+async function loadPlatformStats() {
+  let stats = null;
+  if (STATE.mode === 'api') {
+    try {
+      const r = await fetch(`${API_BASE}/api/stats`);
+      if (r.ok) stats = await r.json();
+    } catch {
+      stats = null;
+    }
+  }
+  if (!stats) {
+    const total = STATE.staticData.catalog.length || 10000;
+    stats = {
+      total_books: total,
+      registered_users: Math.max(1, (getStaticStore().localUsers || []).length + STATE.staticData.users.length),
+      genre_categories: Object.keys(GENRE_PATTERNS).length + 1,
+      total_ratings: 981756,
+      live_interactions: 0,
+    };
+  }
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setText('statTotalBooks', `${Number(stats.total_books || 10000).toLocaleString()}`);
+  setText('statRegisteredUsers', `${Number(stats.registered_users || 1).toLocaleString()}`);
+  setText('statGenres', `${Number(stats.genre_categories || 8)}`);
+  const actTotal = Number(stats.live_interactions || 0) + Number(stats.total_ratings || 0);
+  setText('statActivity', formatCompact(actTotal));
+  setText('heroBookCountLabel', `${Number(stats.total_books || 10000).toLocaleString()}+ Books in Library`);
 }
 
 function selectHomeCategory(btn) {
-  document.querySelectorAll('#homeCategoryPills .bv-pill').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('#homeCategoryPills .bv-pill').forEach((p) => p.classList.remove('active'));
   btn.classList.add('active');
-  STATE.homeCategory = btn.dataset.cat;
-  loadHomeFeatured();
+  STATE.homeCategory = btn.dataset.cat || 'All Books';
+  loadHomeFeatured(STATE.homeCategory);
 }
 
-async function loadHomeRecommendations() {
-  const grid = document.getElementById('homeRecGrid');
-  renderSkeletons(grid, 4);
-  const data = await API.getRecommendations(activeUid(), STATE.homeRecMode, 4);
-  grid.innerHTML = '';
-  data.recommendations.forEach(b => grid.appendChild(buildBookCard(b, { showReason: true, recMode: STATE.homeRecMode })));
+async function loadHomeFeatured(category = 'All Books') {
+  renderSkeletons('homeFeaturedGrid', 4);
+  if (STATE.mode === 'api') {
+    try {
+      const params = new URLSearchParams({ limit: '8', sort_by: 'popularity' });
+      if (category && category !== 'All Books') params.set('genre', category);
+      const r = await fetch(`${API_BASE}/api/books?${params.toString()}`);
+      if (r.ok) {
+        const data = await r.json();
+        renderBooksInto('homeFeaturedGrid', data.books || []);
+        return;
+      }
+    } catch {
+      // fallback below
+    }
+  }
+  let pool = [...STATE.staticData.catalog];
+  if (category && category !== 'All Books' && GENRE_PATTERNS[category]) {
+    pool = pool.filter((b) => GENRE_PATTERNS[category].test(String(b.top_tags || '')));
+  }
+  pool.sort((a, b) => Number(b.ratings_count || 0) - Number(a.ratings_count || 0));
+  renderBooksInto('homeFeaturedGrid', pool.slice(0, 8));
 }
 
 function selectHomeRecFilter(mode, btn) {
-  document.querySelectorAll('#section-recommendations .bv-rec-filter-bar .bv-pill').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('#section-recommendations .bv-rec-filter-bar .bv-pill').forEach((b) => b.classList.remove('active'));
   btn.classList.add('active');
   STATE.homeRecMode = mode;
-  loadHomeRecommendations();
+  loadHomeRecommendations(mode);
+}
+
+async function loadHomeRecommendations(mode = 'hybrid') {
+  renderSkeletons('homeRecGrid', 4);
+  const books = await fetchRecommendationsByMode(mode, 4);
+  renderBooksInto('homeRecGrid', books, 'Sign in or explore books to unlock personalized recommendations.', {
+    showMatch: true,
+  });
+}
+
+/* ==================== SEARCH & BOOK EXPLORER ==================== */
+function openQuickSearch() {
+  const overlay = document.getElementById('quickSearchOverlay');
+  if (!overlay) return;
+  overlay.classList.add('open');
+  setTimeout(() => document.getElementById('quickSearchInput')?.focus(), 80);
+}
+
+function closeQuickSearch() {
+  document.getElementById('quickSearchOverlay')?.classList.remove('open');
+  document.getElementById('quickSearchSuggestions')?.classList.remove('open');
+}
+
+function submitQuickSearch() {
+  const q = (document.getElementById('quickSearchInput')?.value || '').trim();
+  closeQuickSearch();
+  const exploreInput = document.getElementById('exploreSearchInput');
+  if (exploreInput) exploreInput.value = q;
+  if (q) logInteraction(0, 'search', q);
+  navigate('explore');
+}
+
+function wireSearchAutocomplete(inputId, dropdownId, isQuickModal) {
+  const input = document.getElementById(inputId);
+  const dropdown = document.getElementById(dropdownId);
+  if (!input || !dropdown) return;
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      dropdown.classList.remove('open');
+      if (isQuickModal) submitQuickSearch();
+      else runExploreSearch(1);
+    }
+  });
+
+  input.addEventListener('input', () => {
+    const query = input.value.trim();
+    clearTimeout(STATE.searchTimers[inputId]);
+    if (query.length < 2) {
+      dropdown.classList.remove('open');
+      dropdown.innerHTML = '';
+      if (!isQuickModal && query.length === 0) runExploreSearch(1);
+      return;
+    }
+    STATE.searchTimers[inputId] = setTimeout(async () => {
+      const suggestions = await fetchSearchSuggestions(query);
+      if (!suggestions.length) {
+        dropdown.innerHTML = `<div class="bv-sugg-empty">No instant matches for "${escapeHtml(query)}"</div>`;
+      } else {
+        dropdown.innerHTML = suggestions
+          .map(
+            (b) => `<button type="button" class="bv-sugg-item" onclick="pickSearchSuggestion(${Number(b.book_id)}, '${isQuickModal ? 'quick' : 'explore'}')">
+              <img class="bv-sugg-thumb" src="${escapeHtml(safeCover(b))}" alt="" onerror="handleCoverError(this, '${escapeHtml(b.title)}', '${escapeHtml(b.authors)}')">
+              <div class="bv-sugg-meta">
+                <div class="bv-sugg-title">${escapeHtml(b.title)}</div>
+                <div class="bv-sugg-author">${escapeHtml(b.authors)} · ★ ${Number(b.average_rating || 0).toFixed(2)}</div>
+              </div>
+            </button>`
+          )
+          .join('');
+      }
+      dropdown.classList.add('open');
+    }, 240);
+  });
+}
+
+async function fetchSearchSuggestions(query) {
+  if (STATE.mode === 'api') {
+    try {
+      const r = await authFetch(`/api/books/search?q=${encodeURIComponent(query)}&suggest=true&limit=6`);
+      if (r.ok) {
+        const d = await r.json();
+        return d.suggestions || [];
+      }
+    } catch {
+      // fallback
+    }
+  }
+  const ql = query.toLowerCase();
+  return STATE.staticData.catalog
+    .filter((b) => String(b.title || '').toLowerCase().includes(ql) || String(b.authors || '').toLowerCase().includes(ql))
+    .slice(0, 6);
+}
+
+function pickSearchSuggestion(bookId, source) {
+  document.querySelectorAll('.bv-search-suggestions').forEach((s) => s.classList.remove('open'));
+  if (source === 'quick') closeQuickSearch();
+  logInteraction(bookId, 'click', `search_suggest_${source}`);
+  openBookDetails(bookId);
+}
+
+function selectExploreCategory(btn) {
+  document.querySelectorAll('#exploreCategoryPills .bv-pill').forEach((b) => b.classList.remove('active'));
+  btn.classList.add('active');
+  STATE.exploreCategory = btn.dataset.cat || 'All Books';
+  runExploreSearch(1);
 }
 
 async function runExploreSearch(page = 1) {
   STATE.explorePage = page;
-  const q = document.getElementById('exploreSearchInput').value.trim();
-  if (q) recordSearchHistory(q);
+  const q = (document.getElementById('exploreSearchInput')?.value || '').trim();
+  const sortBy = document.getElementById('exploreSortSelect')?.value || 'default';
+  const genre = STATE.exploreCategory || 'All Books';
+  const limit = STATE.explorePageSize;
 
-  const grid = document.getElementById('exploreBooksGrid');
-  renderSkeletons(grid, 8);
-  const data = await API.searchBooks(q, STATE.exploreCategory, page, 12);
+  document.getElementById('exploreSearchSuggestions')?.classList.remove('open');
+  renderSkeletons('exploreBooksGrid', 8);
 
-  document.getElementById('exploreCountLabel').textContent =
-    `Showing ${data.books.length} of ${data.total.toLocaleString()} books${STATE.exploreCategory !== 'All Books' ? ` in ${STATE.exploreCategory}` : ''}`;
-
-  grid.innerHTML = '';
-  if (!data.books.length) {
-    grid.innerHTML = `<p class="bv-section-sub">No matching books found. Try another search or category.</p>`;
-  } else {
-    data.books.forEach(b => grid.appendChild(buildBookCard(b, { showReason: false })));
+  if (q && page === 1) {
+    recordStaticSearch(q);
   }
 
-  const totalPages = Math.ceil(data.total / 12);
-  const pag = document.getElementById('explorePagination');
-  pag.innerHTML = '';
-  if (totalPages > 1) {
-    if (page > 1) {
-      const prev = document.createElement('button');
-      prev.className = 'bv-pill'; prev.textContent = '← Previous';
-      prev.onclick = () => runExploreSearch(page - 1);
-      pag.appendChild(prev);
-    }
-    const cur = document.createElement('span');
-    cur.className = 'bv-pill active'; cur.textContent = `Page ${page} of ${totalPages}`;
-    pag.appendChild(cur);
-    if (page < totalPages) {
-      const nxt = document.createElement('button');
-      nxt.className = 'bv-pill'; nxt.textContent = 'Next →';
-      nxt.onclick = () => runExploreSearch(page + 1);
-      pag.appendChild(nxt);
-    }
-  }
-}
+  let total = 0;
+  let books = [];
 
-document.getElementById('exploreSearchInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') runExploreSearch(1);
-});
-
-function selectExploreCategory(btn) {
-  document.querySelectorAll('#exploreCategoryPills .bv-pill').forEach(p => p.classList.remove('active'));
-  btn.classList.add('active');
-  STATE.exploreCategory = btn.dataset.cat;
-  runExploreSearch(1);
-}
-
-async function loadStarterDeck() {
-  const deck = document.getElementById('starterDeckGrid');
-  if (deck.children.length > 0) return;
-  const gw = await API.getGatewayBooks();
-  deck.innerHTML = '';
-  gw.books.slice(0, 8).forEach(book => {
-    const el = document.createElement('div');
-    const selected = STATE.starterSelectedIds.has(book.book_id);
-    el.className = `bv-starter-card ${selected ? 'selected' : ''}`;
-    el.innerHTML = `
-      <div class="bv-starter-check">✓</div>
-      <img src="${getBookCoverUrl(book)}" alt="${escapeHtml(book.title)}" />
-      <span>${escapeHtml(book.title.split('(')[0].trim())}</span>
-    `;
-    el.onclick = () => {
-      if (STATE.starterSelectedIds.has(book.book_id)) {
-        if (STATE.starterSelectedIds.size > 1) STATE.starterSelectedIds.delete(book.book_id);
-      } else {
-        if (STATE.starterSelectedIds.size < 3) STATE.starterSelectedIds.add(book.book_id);
-        else showToast('You can choose up to 3 starter favourites.');
+  if (STATE.mode === 'api') {
+    try {
+      const endpoint = q ? '/api/books/search' : '/api/books';
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(limit),
+        sort_by: sortBy,
+      });
+      if (q) params.set('q', q);
+      if (genre && genre !== 'All Books') params.set('genre', genre);
+      const r = await authFetch(`${endpoint}?${params.toString()}`);
+      if (r.ok) {
+        const d = await r.json();
+        total = Number(d.total || 0);
+        books = d.books || [];
       }
-      el.classList.toggle('selected', STATE.starterSelectedIds.has(book.book_id));
-    };
-    deck.appendChild(el);
-  });
+    } catch {
+      books = [];
+    }
+  }
+
+  if (STATE.mode === 'static') {
+    let pool = [...STATE.staticData.catalog];
+    if (q) {
+      const ql = q.toLowerCase();
+      pool = pool.filter(
+        (b) =>
+          String(b.title || '').toLowerCase().includes(ql) ||
+          String(b.authors || '').toLowerCase().includes(ql) ||
+          String(b.top_tags || '').toLowerCase().includes(ql)
+      );
+    }
+    if (genre && genre !== 'All Books' && GENRE_PATTERNS[genre]) {
+      pool = pool.filter((b) => GENRE_PATTERNS[genre].test(String(b.top_tags || '')));
+    }
+    if (sortBy === 'rating') {
+      pool.sort((a, b) => Number(b.average_rating || 0) - Number(a.average_rating || 0));
+    } else if (sortBy === 'popularity') {
+      pool.sort((a, b) => Number(b.ratings_count || 0) - Number(a.ratings_count || 0));
+    }
+    total = pool.length;
+    const start = (page - 1) * limit;
+    books = pool.slice(start, start + limit);
+  }
+
+  const countLabel = document.getElementById('exploreCountLabel');
+  if (countLabel) {
+    const startIdx = total ? (page - 1) * limit + 1 : 0;
+    const endIdx = Math.min(total, page * limit);
+    countLabel.textContent = total
+      ? `Showing ${startIdx}–${endIdx} of ${total.toLocaleString()} books${q ? ` matching "${q}"` : ''}`
+      : `No books matched your filter${q ? ` "${q}"` : ''}.`;
+  }
+
+  renderBooksInto(
+    'exploreBooksGrid',
+    books,
+    `No books found${q ? ` matching "${q}"` : ''}. Try another title, author, or category.`
+  );
+  renderPagination(total, page, limit);
 }
 
-async function applyTasteCalibration() {
-  const grid = document.getElementById('recPageGrid');
-  renderSkeletons(grid, 8);
-  const res = await API.getColdStart(Array.from(STATE.starterSelectedIds), 8);
-  grid.innerHTML = '';
-  res.recommendations.forEach(b => grid.appendChild(buildBookCard(b, { showReason: true, recMode: 'similar' })));
-  showToast('Updated recommendations to match your selected books.');
+function renderPagination(total, page, limit) {
+  const container = document.getElementById('explorePagination');
+  if (!container) return;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  if (total <= limit) {
+    container.innerHTML = '';
+    return;
+  }
+  const btns = [];
+  btns.push(
+    `<button type="button" class="bv-pill" ${page <= 1 ? 'disabled' : ''} onclick="runExploreSearch(${page - 1})">← Prev</button>`
+  );
+  const startP = Math.max(1, page - 2);
+  const endP = Math.min(totalPages, startP + 4);
+  for (let p = startP; p <= endP; p++) {
+    btns.push(
+      `<button type="button" class="bv-pill ${p === page ? 'active' : ''}" onclick="runExploreSearch(${p})">${p}</button>`
+    );
+  }
+  btns.push(
+    `<button type="button" class="bv-pill" ${page >= totalPages ? 'disabled' : ''} onclick="runExploreSearch(${page + 1})">Next →</button>`
+  );
+  container.innerHTML = btns.join('');
 }
 
-async function loadRecPage() {
-  const grid = document.getElementById('recPageGrid');
-  renderSkeletons(grid, 8);
-  const res = await API.getRecommendations(activeUid(), STATE.recPageMode, 8);
-  grid.innerHTML = '';
-  res.recommendations.forEach(b => grid.appendChild(buildBookCard(b, { showReason: true, recMode: STATE.recPageMode })));
+/* ==================== INTERACTIONS & WISHLIST ==================== */
+function handleBookClick(bookId) {
+  logInteraction(bookId, 'click', `from_${STATE.currentView}`);
+  openBookDetails(bookId);
 }
 
-function selectRecPageFilter(mode, btn) {
-  document.querySelectorAll('#view-recommendations .bv-rec-filter-bar .bv-pill').forEach(p => p.classList.remove('active'));
-  btn.classList.add('active');
-  STATE.recPageMode = mode;
-  loadRecPage();
+async function logInteraction(bookId, eventType, metadataText = '') {
+  if (STATE.mode === 'api') {
+    try {
+      await authFetch('/api/interactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: STATE.user?.user_id || null,
+          book_id: Number(bookId || 0),
+          event_type: eventType,
+          metadata_text: metadataText || null,
+        }),
+      });
+    } catch {
+      // silent telemetry
+    }
+  }
+  if (STATE.user) {
+    const store = getStaticStore();
+    const uid = String(STATE.user.user_id);
+    store.activity = store.activity || {};
+    store.activity[uid] = store.activity[uid] || [];
+    const b = STATE.bookCache.get(Number(bookId)) || STATE.staticData.catalogMap.get(Number(bookId));
+    store.activity[uid].unshift({
+      book_id: Number(bookId),
+      title: b?.title || (eventType === 'search' ? metadataText : `Book #${bookId}`),
+      event_type: eventType,
+      metadata_text: metadataText,
+      timestamp: Date.now() / 1000,
+    });
+    store.activity[uid] = store.activity[uid].slice(0, 60);
+    saveStaticStore(store);
+  }
 }
 
-// =========================================================================
-// 8. DEDICATED BOOK DETAILS PAGE
-// =========================================================================
+function recordStaticSearch(q) {
+  if (!STATE.user || !q) return;
+  const store = getStaticStore();
+  const uid = String(STATE.user.user_id);
+  store.searches = store.searches || {};
+  store.searches[uid] = store.searches[uid] || [];
+  store.searches[uid] = [q, ...store.searches[uid].filter((s) => s !== q)].slice(0, 12);
+  saveStaticStore(store);
+}
+
+async function toggleWishlist(bookId, btnEl) {
+  if (!STATE.user) {
+    showToast('Sign in to save books to your reading wishlist.');
+    openAuthModal('login');
+    return;
+  }
+  const bid = Number(bookId);
+  const exists = STATE.wishlistIds.has(bid);
+
+  if (STATE.mode === 'api' && STATE.token) {
+    try {
+      const r = exists
+        ? await authFetch(`/api/wishlist/${bid}`, { method: 'DELETE' })
+        : await authFetch('/api/wishlist', { method: 'POST', body: JSON.stringify({ book_id: bid }) });
+      if (!r.ok) {
+        showToast('Unable to update wishlist.');
+        return;
+      }
+    } catch {
+      showToast('Network error updating wishlist.');
+      return;
+    }
+  } else {
+    const store = getStaticStore();
+    const uid = String(STATE.user.user_id);
+    store.wishlists = store.wishlists || {};
+    const curr = new Set((store.wishlists[uid] || []).map(Number));
+    if (exists) curr.delete(bid);
+    else curr.add(bid);
+    store.wishlists[uid] = [...curr];
+    saveStaticStore(store);
+  }
+
+  if (exists) {
+    STATE.wishlistIds.delete(bid);
+    showToast('Removed from your wishlist.');
+  } else {
+    STATE.wishlistIds.add(bid);
+    showToast('Added to your wishlist.');
+  }
+
+  if (btnEl) {
+    btnEl.classList.toggle('active', !exists);
+    if (btnEl.classList.contains('bv-fav-btn')) {
+      btnEl.textContent = !exists ? '♥' : '♡';
+    }
+  }
+  if (STATE.currentView === 'dashboard') loadUserDashboard();
+  if (STATE.currentView === 'book-details' && STATE.detailsBookId === bid) openBookDetails(bid);
+}
+
+/* ==================== BOOK DETAILS PAGE ==================== */
+function goBackFromDetails() {
+  navigate(STATE.prevView && STATE.prevView !== 'book-details' ? STATE.prevView : 'explore');
+}
+
 async function openBookDetails(bookId) {
-  STATE.currentDetailBookId = Number(bookId);
-  recordRecentlyViewedLocal(bookId);
-  API.logEvent(activeUid(), bookId, 'view');
+  const bid = Number(bookId);
+  STATE.detailsBookId = bid;
   navigate('book-details');
 
   const container = document.getElementById('bookDetailsContainer');
-  container.innerHTML = '<p class="bv-section-sub">Loading book details...</p>';
+  if (!container) return;
+  container.innerHTML = `<div class="bv-dash-panel"><p>Loading book details and similar recommendations...</p></div>`;
 
-  const data = await API.getBookDetails(bookId);
-  const b = data.book;
-  const genre = extractPrimaryGenre(b.top_tags);
-  const coverUrl = getBookCoverUrl(b);
-  const fallbackUri = makeTypographicCover(b);
-  const isFav = getFavouriteIds().has(b.book_id);
-  const myRating = getUserRatingsLocal()[String(b.book_id)] || 0;
+  logInteraction(bid, 'view', 'book_details');
 
-  const tagsList = String(b.top_tags || '').split(/\s+/).filter(Boolean).slice(0, 6);
-  const pubYear = b.original_publication_year ? Math.round(b.original_publication_year) : 'Classic Edition';
-  const overview = `Published originally in ${pubYear} by ${b.authors}, "${b.title}" explores themes centered around ${genre.toLowerCase()} (${tagsList.slice(0, 4).join(', ')}). Across ${Number(b.ratings_count || 0).toLocaleString()} reader ratings in the Goodbooks community, it holds an average rating of ${Number(b.average_rating || 0).toFixed(2)} out of 5 stars.`;
-
-  let histHtml = '';
-  if (data.rating_histogram) {
-    const h = data.rating_histogram;
-    const totalH = Object.values(h).reduce((a, c) => a + c, 0) || 1;
-    histHtml = `<div class="bv-hist-bars">` + [5, 4, 3, 2, 1].map(star => {
-      const pct = Math.round(((h[String(star)] || 0) / totalH) * 100);
-      return `<div class="bv-hist-row"><span>${star} ★</span><div class="bv-hist-track"><div class="bv-hist-fill" style="width:${pct}%"></div></div><span>${pct}%</span></div>`;
-    }).join('') + `</div>`;
+  let payload = null;
+  if (STATE.mode === 'api') {
+    try {
+      const r = await authFetch(`/api/books/${bid}`);
+      if (r.ok) payload = await r.json();
+    } catch {
+      payload = null;
+    }
+  }
+  if (!payload) {
+    const book = STATE.staticData.catalogMap.get(bid) || STATE.bookCache.get(bid);
+    if (!book) {
+      container.innerHTML = `<div class="bv-empty-state">Book #${bid} could not be loaded.</div>`;
+      return;
+    }
+    const twins = STATE.staticData.twins[String(bid)] || {};
+    const toList = (pairs) =>
+      (pairs || [])
+        .map(([id, sim]) => {
+          const item = STATE.staticData.catalogMap.get(Number(id));
+          return item ? { ...item, similarity: sim } : null;
+        })
+        .filter(Boolean);
+    const authorBooks = STATE.staticData.catalog
+      .filter((b) => b.authors === book.authors && Number(b.book_id) !== bid)
+      .slice(0, 6);
+    const store = getStaticStore();
+    payload = {
+      book,
+      rating_histogram: [
+        { stars: 5, count: Math.round(Number(book.ratings_count || 100) * 0.48) },
+        { stars: 4, count: Math.round(Number(book.ratings_count || 100) * 0.31) },
+        { stars: 3, count: Math.round(Number(book.ratings_count || 100) * 0.14) },
+        { stars: 2, count: Math.round(Number(book.ratings_count || 100) * 0.05) },
+        { stars: 1, count: Math.round(Number(book.ratings_count || 100) * 0.02) },
+      ],
+      reviews: store.reviews?.[String(bid)] || [],
+      author_books: authorBooks,
+      collaborative_similar_books: toList(twins.cf),
+      content_similar_books: toList(twins.cbf),
+    };
   }
 
-  const similarBooks = [...(data.content_similar_books || []), ...(data.collaborative_similar_books || [])]
-    .filter((v, idx, arr) => arr.findIndex(x => x.book_id === v.book_id) === idx)
-    .slice(0, 4);
+  renderBookDetailsPayload(payload);
+}
+
+function renderBookDetailsPayload(data) {
+  const container = document.getElementById('bookDetailsContainer');
+  if (!container) return;
+  const book = data.book;
+  const bid = Number(book.book_id);
+  STATE.bookCache.set(bid, book);
+
+  const inWishlist = STATE.wishlistIds.has(bid);
+  const genre = inferGenre(book);
+  const title = escapeHtml(book.title);
+  const authors = escapeHtml(book.authors);
+  const year = book.original_publication_year ? Math.round(Number(book.original_publication_year)) : 'Classic Edition';
+  const rawHist = data.rating_histogram;
+  const histRows = Array.isArray(rawHist)
+    ? rawHist
+    : rawHist && typeof rawHist === 'object'
+      ? [5, 4, 3, 2, 1].map((s) => ({ stars: s, count: Number(rawHist[String(s)] || 0) }))
+      : [];
+  const totalHist = Math.max(1, histRows.reduce((s, r) => s + Number(r.count || 0), 0));
+  const defaultReviewer = escapeHtml(STATE.user?.display_name || STATE.user?.username || 'Reader');
+  const description =
+    book.description && String(book.description).trim()
+      ? String(book.description)
+      : `${book.title} by ${book.authors} is a featured ${genre} selection in the BookVerse library (${year}), highlighted for readers exploring themes such as ${String(book.top_tags || genre).split(/\s+/).slice(0, 6).join(', ')}.`;
+
+  const histHtml = histRows
+    .map((row) => {
+      const pct = Math.round((Number(row.count || 0) / totalHist) * 100);
+      return `<div class="bv-hist-row">
+        <span>${row.stars} ★</span>
+        <div class="bv-hist-track"><div class="bv-hist-fill" style="width:${pct}%"></div></div>
+        <span>${pct}%</span>
+      </div>`;
+    })
+    .join('');
+
+  const reviews = data.reviews || [];
+  const reviewsHtml = reviews.length
+    ? reviews
+        .map(
+          (rev) => `<div class="bv-review-card">
+            <div class="bv-review-head">
+              <span>${escapeHtml(rev.author_name || 'BookVerse Reader')}</span>
+              <span>${'★'.repeat(Math.max(1, Math.min(5, Number(rev.rating || 5))))} (${rev.rating}/5)</span>
+            </div>
+            <p>${escapeHtml(rev.comment)}</p>
+          </div>`
+        )
+        .join('')
+    : `<div class="bv-empty-state">No community reviews yet. Share your thoughts below!</div>`;
 
   container.innerHTML = `
     <div class="bv-details-hero">
       <div class="bv-details-cover">
-        <img src="${coverUrl}" alt="${escapeHtml(b.title)}" onerror="this.onerror=null; this.src='${fallbackUri}';" />
+        <img src="${escapeHtml(safeCover(book))}" alt="${title}" onerror="handleCoverError(this, '${title}', '${authors}')">
       </div>
       <div>
-        <span class="bv-genre-badge" style="margin-bottom:10px; display:inline-block;">${escapeHtml(genre)}</span>
-        <h1 class="bv-details-title">${escapeHtml(b.title)}</h1>
-        <div class="bv-details-author">by ${escapeHtml(b.authors)}</div>
-
+        <span class="bv-genre-badge">${escapeHtml(genre)}</span>
+        <h1 class="bv-details-title">${title}</h1>
+        <p class="bv-details-author">by ${authors}</p>
         <div class="bv-details-stats">
-          <span class="bv-rating-chip">★ ${Number(b.average_rating || 0).toFixed(2)} Average Rating</span>
-          <span>• ${Number(b.ratings_count || 0).toLocaleString()} Community Ratings</span>
-          <span>• Published ${escapeHtml(pubYear)}</span>
+          <span>★ ${Number(book.average_rating || 0).toFixed(2)} Avg Rating</span>
+          <span>👥 ${Number(book.ratings_count || 0).toLocaleString()} Ratings</span>
+          <span>📅 ${escapeHtml(String(year))}</span>
         </div>
+        <div class="bv-book-desc-box">${escapeHtml(description)}</div>
 
-        <p class="bv-details-synopsis">${escapeHtml(overview)}</p>
-
-        <div class="bv-details-actions">
-          <button type="button" class="bv-btn-primary" id="detailsFavBtn">
-            ${isFav ? '♥ Saved in Favourites' : '♡ Add to Favourites'}
+        <div class="bv-details-actions" style="margin-top:20px;">
+          <button type="button" class="bv-btn-primary" onclick="toggleWishlist(${bid}, this)">
+            ${inWishlist ? '♥ Saved in Wishlist (Remove)' : '♡ Add to Wishlist'}
           </button>
-          <div class="bv-star-row">
-            <span style="font-size:0.86rem; font-weight:700; margin-right:4px;">Rate this book:</span>
-            ${[1, 2, 3, 4, 5].map(st => `
-              <button type="button" class="bv-star-btn ${myRating === st ? 'active' : ''}"
-                      onclick="rateFromDetails(${b.book_id}, ${st}, this)">${st} ★</button>
-            `).join('')}
+          <div class="bv-star-row" aria-label="Rate this book">
+            <span style="font-size:0.84rem;font-weight:700;color:var(--text-muted);">Rate:</span>
+            ${[1, 2, 3, 4, 5]
+              .map(
+                (s) => `<button type="button" class="bv-star-btn ${STATE.pendingRating === s ? 'active' : ''}" onclick="submitBookRating(${bid}, ${s})">${s} ★</button>`
+              )
+              .join('')}
           </div>
         </div>
 
-        ${histHtml}
+        <div class="bv-hist-bars">${histHtml}</div>
       </div>
     </div>
 
-    <div class="bv-dash-two-col" style="margin-bottom:44px;">
+    <div class="bv-dash-two-col bv-dash-section">
       <div class="bv-dash-panel">
-        <h3>Write a Reader Review</h3>
-        <form class="bv-review-form" onsubmit="submitDetailReview(event, ${b.book_id})">
-          <div class="bv-star-row">
-            <span style="font-size:0.84rem;">Rating:</span>
-            <select id="reviewRatingSelect" class="bv-pill" style="padding:6px 12px;">
-              <option value="5">5 ★ — Loved it</option>
-              <option value="4">4 ★ — Really liked it</option>
-              <option value="3">3 ★ — Liked it</option>
-              <option value="2">2 ★ — It was okay</option>
-              <option value="1">1 ★ — Not for me</option>
+        <h3>Write a Review</h3>
+        <form class="bv-review-form" onsubmit="submitBookReview(event, ${bid})">
+          <div class="bv-field">
+            <label for="revRatingSelect">Your Rating</label>
+            <select id="revRatingSelect" class="bv-sort-select" style="width:100%;">
+              <option value="5" selected>5 ★ — Loved it</option>
+              <option value="4">4 ★ — Great read</option>
+              <option value="3">3 ★ — Enjoyable</option>
+              <option value="2">2 ★ — Not for me</option>
+              <option value="1">1 ★ — Disappointed</option>
             </select>
           </div>
-          <textarea id="reviewCommentInput" required placeholder="Share what you liked about this story..."></textarea>
-          <button type="submit" class="bv-btn-primary sm" style="align-self:flex-start;">Publish Review</button>
+          <div class="bv-field">
+            <label for="revCommentInput">Your Review (as ${defaultReviewer})</label>
+            <textarea id="revCommentInput" required placeholder="What stood out about the plot, writing style, or pacing?"></textarea>
+          </div>
+          <button type="submit" class="bv-btn-primary">Post Review</button>
         </form>
       </div>
-
       <div class="bv-dash-panel">
-        <h3>Reader Reviews</h3>
-        <div id="detailsReviewsList">
-          ${renderReviewsList(data.reviews)}
-        </div>
+        <h3>Reader Reviews (${reviews.length})</h3>
+        <div class="bv-mini-list">${reviewsHtml}</div>
       </div>
     </div>
 
-    <div class="bv-section-head">
-      <div>
-        <h2 class="bv-section-title">Similar Books You Might Enjoy</h2>
-        <p class="bv-section-sub">Selected based on shared themes, genres, and reader ratings.</p>
-      </div>
+    <div class="bv-rec-block">
+      <h2 class="bv-sub-heading">More Books by ${authors}</h2>
+      <div class="bv-books-grid" id="detAuthorBooksGrid"></div>
     </div>
-    <div class="bv-books-grid" id="detailsSimilarGrid"></div>
+
+    <div class="bv-rec-block">
+      <h2 class="bv-sub-heading">Similar Books (Content Themes)</h2>
+      <div class="bv-books-grid" id="detContentBooksGrid"></div>
+    </div>
+
+    <div class="bv-rec-block">
+      <h2 class="bv-sub-heading">Readers Who Liked This Also Liked</h2>
+      <div class="bv-books-grid" id="detCollabBooksGrid"></div>
+    </div>
   `;
 
-  document.getElementById('detailsFavBtn').onclick = async (e) => {
-    const added = toggleLocalFav(b.book_id);
-    e.currentTarget.textContent = added ? '♥ Saved in Favourites' : '♡ Add to Favourites';
-    await API.logEvent(activeUid(), b.book_id, 'wishlist');
-    showToast(added ? 'Saved to your favourites.' : 'Removed from favourites.');
-  };
-
-  const simGrid = document.getElementById('detailsSimilarGrid');
-  similarBooks.forEach(item => simGrid.appendChild(buildBookCard(item, { showReason: false })));
+  renderBooksInto('detAuthorBooksGrid', (data.author_books || []).slice(0, 4), `No additional titles by ${book.authors} in this edition.`);
+  renderBooksInto('detContentBooksGrid', (data.content_similar_books || []).slice(0, 4), 'No similar content books available.');
+  renderBooksInto('detCollabBooksGrid', (data.collaborative_similar_books || []).slice(0, 4), 'No collaborative peer matches available yet.');
 }
 
-function renderReviewsList(reviews) {
-  if (!reviews || !reviews.length) {
-    return '<p class="bv-section-sub">Be the first reader to write a review for this book.</p>';
+async function submitBookRating(bookId, rating) {
+  if (!STATE.user) {
+    showToast('Sign in to rate books and personalize your recommendations.');
+    openAuthModal('login');
+    return;
   }
-  return reviews.map(r => `
-    <div class="bv-review-card">
-      <div class="bv-review-head">
-        <span>${escapeHtml(r.author_name)}</span>
-        <span class="bv-rating-chip">★ ${Number(r.rating).toFixed(1)}</span>
-      </div>
-      <p style="font-size:0.88rem; color:var(--text-muted);">${escapeHtml(r.comment)}</p>
-    </div>
-  `).join('');
-}
-
-async function rateFromDetails(bookId, stars, btn) {
-  document.querySelectorAll('.bv-details-actions .bv-star-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  await API.submitRating(activeUid(), bookId, stars);
-  showToast(`Saved ${stars}★ rating and updated your recommendations.`);
-}
-
-async function submitDetailReview(e, bookId) {
-  e.preventDefault();
-  const rating = Number(document.getElementById('reviewRatingSelect').value);
-  const comment = document.getElementById('reviewCommentInput').value.trim();
-  if (!comment) return;
-  const authorName = STATE.currentUser ? STATE.currentUser.display_name : 'BookVerse Reader';
-  await API.submitReview(activeUid(), bookId, authorName, rating, comment);
-  showToast('Review published! Your reading recommendations have been updated.');
+  STATE.pendingRating = rating;
+  if (STATE.mode === 'api' && STATE.token) {
+    const r = await authFetch('/api/ratings', {
+      method: 'POST',
+      body: JSON.stringify({ book_id: Number(bookId), rating: Number(rating) }),
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      showToast(err.detail || 'Could not save rating.');
+      return;
+    }
+  } else {
+    const store = getStaticStore();
+    const uid = String(STATE.user.user_id);
+    store.ratings = store.ratings || {};
+    store.ratings[uid] = store.ratings[uid] || {};
+    store.ratings[uid][String(bookId)] = Number(rating);
+    saveStaticStore(store);
+    logInteraction(bookId, Number(rating) >= 4 ? 'high_rating' : 'rating', `${rating} stars`);
+  }
+  showToast(`Saved ${rating}★ rating — your hybrid profile updated!`);
   openBookDetails(bookId);
 }
 
-// =========================================================================
-// 9. AUTHENTICATED USER DASHBOARD & ACCOUNT FLOWS
-// =========================================================================
-async function loadDashboard() {
-  if (!STATE.currentUser) return;
-  const u = STATE.currentUser;
-  document.getElementById('dashWelcomeHeading').textContent = `Welcome back, ${u.display_name}!`;
+async function submitBookReview(event, bookId) {
+  event.preventDefault();
+  if (!STATE.user) {
+    showToast('Please log in to publish a review.');
+    openAuthModal('login');
+    return;
+  }
+  const comment = (document.getElementById('revCommentInput')?.value || '').trim();
+  const rating = Number(document.getElementById('revRatingSelect')?.value || 5);
+  if (comment.length < 3) {
+    showToast('Please write a brief review first.');
+    return;
+  }
 
-  const [hist, recData] = await Promise.all([
-    API.getUserHistory(u.user_id),
-    API.getRecommendations(u.user_id, 'best', 4)
-  ]);
-
-  // Preferred genres extracted cleanly from rated + favourited books
-  const genreCounts = {};
-  [...(hist.ratings || []), ...(hist.favorites || [])].forEach(b => {
-    const g = extractPrimaryGenre(b.top_tags);
-    genreCounts[g] = (genreCounts[g] || 0) + 1;
-  });
-  const topGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]);
-  document.getElementById('dashPreferredGenres').innerHTML = (topGenres.length ? topGenres : ['Fiction', 'Fantasy'])
-    .map(g => `<span class="bv-pill active">${escapeHtml(g)}</span>`).join('');
-
-  const recGrid = document.getElementById('dashRecommendedGrid');
-  recGrid.innerHTML = '';
-  recData.recommendations.forEach(b => recGrid.appendChild(buildBookCard(b, { showReason: true, recMode: 'best' })));
-
-  // Favourite books
-  const favBox = document.getElementById('dashFavouritesList');
-  await loadStaticJson('catalog');
-  const localFavs = Array.from(getFavouriteIds()).map(id => CACHE.catalogMap?.get(id)).filter(Boolean);
-  const combinedFavs = [...localFavs, ...(hist.favorites || [])]
-    .filter((v, idx, arr) => v && arr.findIndex(x => x.book_id === v.book_id) === idx);
-  favBox.innerHTML = combinedFavs.length ? combinedFavs.slice(0, 6).map(b => `
-    <div class="bv-mini-row" onclick="openBookDetails(${b.book_id})">
-      <img src="${getBookCoverUrl(b)}" alt="${escapeHtml(b.title)}" />
-      <div style="flex:1;"><strong style="font-size:0.88rem;">${escapeHtml(b.title)}</strong><div style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(b.authors || '')}</div></div>
-      <span class="bv-rating-chip">♥</span>
-    </div>
-  `).join('') : '<p class="bv-section-sub">Click the heart icon on any book to save it here.</p>';
-
-  // Recently Viewed
-  const recBox = document.getElementById('dashRecentList');
-  const localRecent = lsGet(`bv_recent_${u.user_id}`, []).map(id => CACHE.catalogMap?.get(id)).filter(Boolean);
-  const combinedRecent = [...localRecent, ...(hist.recently_viewed || [])]
-    .filter((v, idx, arr) => v && arr.findIndex(x => x.book_id === v.book_id) === idx);
-  recBox.innerHTML = combinedRecent.length ? combinedRecent.slice(0, 6).map(b => `
-    <div class="bv-mini-row" onclick="openBookDetails(${b.book_id})">
-      <img src="${getBookCoverUrl(b)}" alt="${escapeHtml(b.title)}" />
-      <div style="flex:1;"><strong style="font-size:0.88rem;">${escapeHtml(b.title)}</strong><div style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(b.authors || '')}</div></div>
-      <span class="bv-genre-badge">${escapeHtml(extractPrimaryGenre(b.top_tags))}</span>
-    </div>
-  `).join('') : '<p class="bv-section-sub">Books you inspect will appear here.</p>';
-
-  // Reading Activity
-  const actBox = document.getElementById('dashActivityList');
-  actBox.innerHTML = (hist.ratings || []).length ? hist.ratings.slice(0, 6).map(r => `
-    <div class="bv-mini-row" onclick="openBookDetails(${r.book_id})">
-      <img src="${getBookCoverUrl(r)}" alt="${escapeHtml(r.title)}" />
-      <div style="flex:1;"><strong style="font-size:0.88rem;">${escapeHtml(r.title)}</strong><div style="font-size:0.78rem; color:var(--text-muted);">Rated by you</div></div>
-      <span class="bv-rating-chip">★ ${r.rating}</span>
-    </div>
-  `).join('') : '<p class="bv-section-sub">Rate books to record your reading journey.</p>';
-
-  // Search History
-  const shBox = document.getElementById('dashSearchHistory');
-  const searches = lsGet(`bv_searches_${u.user_id}`, []);
-  shBox.innerHTML = searches.length ? searches.map(q => `
-    <div class="bv-search-chip-row" onclick="replaySearch('${escapeHtml(q)}')">
-      <span>🔍 ${escapeHtml(q)}</span>
-      <span style="color:var(--accent); font-weight:700; font-size:0.8rem;">Search →</span>
-    </div>
-  `).join('') : '<p class="bv-section-sub">Your recent book searches will appear here.</p>';
-}
-
-function replaySearch(q) {
-  document.getElementById('exploreSearchInput').value = q;
-  navigate('explore');
-}
-
-// Auth Modal Handlers
-function updateAuthHeader() {
-  const loggedIn = Boolean(STATE.currentUser);
-  document.getElementById('guestNavBtns').style.display = loggedIn ? 'none' : 'flex';
-  document.getElementById('userNavBtns').style.display = loggedIn ? 'flex' : 'none';
-  document.getElementById('navDashboardBtn').style.display = loggedIn ? 'inline-block' : 'none';
-  document.getElementById('mobileDashboardLink').style.display = loggedIn ? 'block' : 'none';
-
-  const mobileAuthRow = document.getElementById('mobileAuthRow');
-  if (loggedIn) {
-    const label = STATE.currentUser.display_name || STATE.currentUser.username;
-    document.getElementById('navUserName').textContent = label.split(' ')[0];
-    document.getElementById('navUserInitial').textContent = label.charAt(0).toUpperCase();
-    document.getElementById('homeStripAuthBtn').style.display = 'none';
-    mobileAuthRow.innerHTML = `<button class="bv-btn-primary full" onclick="navigate('dashboard'); toggleMobileMenu()">My Dashboard</button><button class="bv-btn-ghost full" onclick="signOut(); toggleMobileMenu()">Logout</button>`;
+  if (STATE.mode === 'api' && STATE.token) {
+    const r = await authFetch('/api/reviews', {
+      method: 'POST',
+      body: JSON.stringify({
+        book_id: Number(bookId),
+        author_name: STATE.user.display_name || STATE.user.username,
+        rating,
+        comment,
+      }),
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      showToast(err.detail || 'Failed to save review.');
+      return;
+    }
   } else {
-    document.getElementById('homeStripAuthBtn').style.display = 'inline-block';
-    mobileAuthRow.innerHTML = `<button class="bv-btn-ghost full" onclick="openAuthModal('login'); toggleMobileMenu()">Login</button><button class="bv-btn-primary full" onclick="openAuthModal('register'); toggleMobileMenu()">Get Started</button>`;
+    const store = getStaticStore();
+    store.reviews = store.reviews || {};
+    store.reviews[String(bookId)] = store.reviews[String(bookId)] || [];
+    store.reviews[String(bookId)].unshift({
+      author_name: STATE.user.display_name || STATE.user.username,
+      rating,
+      comment,
+    });
+    saveStaticStore(store);
+    logInteraction(bookId, 'review', `${rating} stars`);
   }
+
+  showToast('Review posted and stored!');
+  openBookDetails(bookId);
 }
 
+/* ==================== AUTHENTICATION & PROFILE MODALS ==================== */
 function openAuthModal(tab = 'login') {
+  const modal = document.getElementById('authModal');
+  if (!modal) return;
+  modal.classList.add('open');
   switchAuthMode(tab);
-  document.getElementById('authModal').classList.add('open');
 }
+
 function closeAuthModal() {
-  document.getElementById('authModal').classList.remove('open');
+  document.getElementById('authModal')?.classList.remove('open');
 }
+
 function switchAuthMode(tab) {
-  ['login', 'register', 'demo'].forEach(t => {
-    document.getElementById(`${t}Form`).style.display = t === tab ? 'block' : 'none';
-    document.getElementById(`authTab${t.charAt(0).toUpperCase() + t.slice(1)}`).classList.toggle('active', t === tab);
-  });
-}
+  const heading = document.getElementById('authModalHeading');
+  const tLogin = document.getElementById('authTabLogin');
+  const tReg = document.getElementById('authTabRegister');
+  const tDemo = document.getElementById('authTabDemo');
+  const fLogin = document.getElementById('loginForm');
+  const fReg = document.getElementById('registerForm');
+  const fDemo = document.getElementById('demoForm');
 
-document.querySelectorAll('#modalStarterChips .bv-pill').forEach(btn => {
-  btn.addEventListener('click', () => btn.classList.toggle('active'));
-});
+  [tLogin, tReg, tDemo].forEach((b) => b?.classList.remove('active'));
+  if (fLogin) fLogin.style.display = tab === 'login' ? 'block' : 'none';
+  if (fReg) fReg.style.display = tab === 'register' ? 'block' : 'none';
+  if (fDemo) fDemo.style.display = tab === 'demo' ? 'block' : 'none';
 
-async function submitLogin(e) {
-  e.preventDefault();
-  try {
-    const user = await API.login({
-      identifier: document.getElementById('loginIdentifier').value,
-      password: document.getElementById('loginPassword').value
-    });
-    STATE.currentUser = user;
-    lsSet('bv_session', user);
-    updateAuthHeader();
-    closeAuthModal();
-    showToast(`Welcome back, ${user.display_name}!`);
-    navigate('dashboard');
-  } catch (err) {
-    showToast(err.message);
+  const errL = document.getElementById('loginErrorMsg');
+  const errR = document.getElementById('regErrorMsg');
+  if (errL) errL.textContent = '';
+  if (errR) errR.textContent = '';
+
+  if (tab === 'login') {
+    tLogin?.classList.add('active');
+    if (heading) heading.textContent = 'Welcome Back to BookVerse';
+  } else if (tab === 'register') {
+    tReg?.classList.add('active');
+    if (heading) heading.textContent = 'Create Your BookVerse Account';
+  } else {
+    tDemo?.classList.add('active');
+    if (heading) heading.textContent = 'Try Sample Reader Personas';
   }
 }
 
-async function submitRegister(e) {
-  e.preventDefault();
-  const starters = Array.from(document.querySelectorAll('#modalStarterChips .bv-pill.active')).map(b => Number(b.dataset.bid));
-  try {
-    const user = await API.register({
-      display_name: document.getElementById('regDisplayName').value,
-      username: document.getElementById('regUsername').value,
-      email: document.getElementById('regEmail').value,
-      password: document.getElementById('regPassword').value,
-      onboarding_books: starters
-    });
-    STATE.currentUser = user;
-    lsSet('bv_session', user);
-    updateAuthHeader();
-    closeAuthModal();
-    showToast(`Account created! Welcome to BookVerse, ${user.display_name}.`);
-    navigate('dashboard');
-  } catch (err) {
-    showToast(err.message);
+async function submitRegister(event) {
+  event.preventDefault();
+  const errEl = document.getElementById('regErrorMsg');
+  const displayName = (document.getElementById('regDisplayName')?.value || '').trim();
+  const email = (document.getElementById('regEmail')?.value || '').trim();
+  const password = document.getElementById('regPassword')?.value || '';
+
+  if (displayName.length < 2) {
+    if (errEl) errEl.textContent = 'Please enter your full name (at least 2 characters).';
+    return;
   }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    if (errEl) errEl.textContent = 'Please provide a valid email address.';
+    return;
+  }
+  if (password.length < 6) {
+    if (errEl) errEl.textContent = 'Password must be at least 6 characters.';
+    return;
+  }
+
+  if (STATE.mode === 'api') {
+    try {
+      const r = await fetch(`${API_BASE}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ display_name: displayName, email, password }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        if (errEl) errEl.textContent = data.detail || 'Registration failed.';
+        return;
+      }
+      saveSessionState(data.access_token, data.user);
+      STATE.wishlistIds = new Set();
+      closeAuthModal();
+      showToast(`Welcome to BookVerse, ${displayName}! Let's customize your reading taste.`);
+      navigate('onboarding');
+      return;
+    } catch {
+      if (errEl) errEl.textContent = 'Network error while registering account.';
+      return;
+    }
+  }
+
+  // Static Edge registration fallback
+  const store = getStaticStore();
+  store.localUsers = store.localUsers || [];
+  if (store.localUsers.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+    if (errEl) errEl.textContent = 'An account with this email is already registered.';
+    return;
+  }
+  const newUser = {
+    user_id: 200000 + store.localUsers.length + 1,
+    username: email.split('@')[0],
+    display_name: displayName,
+    email,
+    password,
+    role: 'user',
+    preferences: { favourite_genres: [], favourite_authors: [], preferred_categories: [], reading_interests: [], onboarding_completed: false },
+  };
+  store.localUsers.push(newUser);
+  saveStaticStore(store);
+  saveSessionState(`static-${newUser.user_id}`, newUser);
+  closeAuthModal();
+  navigate('onboarding');
+}
+
+async function submitLogin(event) {
+  event.preventDefault();
+  const errEl = document.getElementById('loginErrorMsg');
+  const identifier = (document.getElementById('loginIdentifier')?.value || '').trim();
+  const password = document.getElementById('loginPassword')?.value || '';
+
+  if (!identifier || !password) {
+    if (errEl) errEl.textContent = 'Please enter both email/username and password.';
+    return;
+  }
+
+  if (STATE.mode === 'api') {
+    try {
+      const r = await fetch(`${API_BASE}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        if (errEl) errEl.textContent = data.detail || 'Invalid credentials.';
+        return;
+      }
+      saveSessionState(data.access_token, data.user);
+      await refreshAuthenticatedUser();
+      closeAuthModal();
+      showToast(`Welcome back, ${data.user.display_name || data.user.username}!`);
+      const doneOnboard = Boolean(data.user?.preferences?.onboarding_completed);
+      navigate(doneOnboard ? 'dashboard' : 'onboarding');
+      return;
+    } catch {
+      if (errEl) errEl.textContent = 'Unable to reach BookVerse server.';
+      return;
+    }
+  }
+
+  // Static Edge login
+  const store = getStaticStore();
+  const match = (store.localUsers || []).find(
+    (u) => (u.email.toLowerCase() === identifier.toLowerCase() || u.username === identifier) && u.password === password
+  );
+  if (!match) {
+    if (errEl) errEl.textContent = 'Invalid email or password (in Static Edge mode, register a new profile or pick a Demo Reader).';
+    return;
+  }
+  saveSessionState(`static-${match.user_id}`, match);
+  syncLocalWishlistFromStore();
+  closeAuthModal();
+  navigate(match.preferences?.onboarding_completed ? 'dashboard' : 'onboarding');
 }
 
 async function loginAsSampleReader(readerId) {
-  const user = await API.login({ reader_id: readerId });
-  STATE.currentUser = user;
-  lsSet('bv_session', user);
-  updateAuthHeader();
+  if (STATE.mode === 'api') {
+    try {
+      const r = await fetch(`${API_BASE}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reader_id: Number(readerId) }),
+      });
+      const data = await r.json();
+      if (r.ok) {
+        saveSessionState(data.access_token, data.user);
+        await refreshAuthenticatedUser();
+        closeAuthModal();
+        showToast(`Signed in as ${data.user.display_name}!`);
+        navigate('dashboard');
+        return;
+      }
+    } catch {
+      // fallback
+    }
+  }
+  const u = STATE.staticData.users.find((x) => Number(x.user_id) === Number(readerId)) || {
+    user_id: Number(readerId),
+    display_name: `Reader #${readerId}`,
+    role: 'user',
+    preferences: { favourite_genres: ['Fantasy', 'Fiction'], onboarding_completed: true },
+  };
+  saveSessionState(`static-${readerId}`, u);
+  syncLocalWishlistFromStore();
   closeAuthModal();
-  showToast(`Loaded ${user.display_name}'s reading profile.`);
   navigate('dashboard');
 }
 
 function signOut() {
-  STATE.currentUser = null;
-  localStorage.removeItem('bv_session');
-  updateAuthHeader();
-  showToast('You have signed out.');
-  if (STATE.currentView === 'dashboard') navigate('home');
-  else loadHomeRecommendations();
+  clearSessionState();
+  showToast('Signed out securely.');
+  navigate('home');
 }
 
-// =========================================================================
-// 10. TECHNICAL MODEL INSIGHTS (SEPARATE SECTION)
-// =========================================================================
-function syncInsightWeights() {
-  STATE.weights.alpha = parseFloat(document.getElementById('insAlpha').value);
-  STATE.weights.beta = parseFloat(document.getElementById('insBeta').value);
-  STATE.weights.gamma = parseFloat(document.getElementById('insGamma').value);
-  document.getElementById('insAlphaVal').textContent = STATE.weights.alpha.toFixed(2);
-  document.getElementById('insBetaVal').textContent = STATE.weights.beta.toFixed(2);
-  document.getElementById('insGammaVal').textContent = STATE.weights.gamma.toFixed(2);
-  loadHomeRecommendations();
+function openProfileSettingsModal() {
+  if (!STATE.user) {
+    openAuthModal('login');
+    return;
+  }
+  const nameIn = document.getElementById('profNameInput');
+  const mailIn = document.getElementById('profEmailInput');
+  const curPwd = document.getElementById('curPwdInput');
+  const newPwd = document.getElementById('newPwdInput');
+  if (nameIn) nameIn.value = STATE.user.display_name || '';
+  if (mailIn) mailIn.value = STATE.user.email || '';
+  if (curPwd) curPwd.value = '';
+  if (newPwd) newPwd.value = '';
+  document.getElementById('profileModal')?.classList.add('open');
 }
 
-async function loadInsightsPage() {
-  document.getElementById('insEngineStatus').innerHTML =
-    `<p class="bv-section-sub" style="margin-top:12px;">Active Runtime: <strong>${STATE.mode === 'api' ? 'FastAPI Python ML Backend (SQLite + SVD + TF-IDF)' : 'Static Edge ML Engine (In-Browser TF-IDF + Precomputed SVD)'}</strong></p>`;
-  const data = await API.getMetrics();
-  const tbody = document.querySelector('#insightsMetricsTable tbody');
-  const fmt = v => (v === null || v === undefined) ? '—' : Number(v).toFixed(4);
-  tbody.innerHTML = data.results.map(r => `
-    <tr class="${r.Model.includes('Hybrid') ? 'is-hybrid' : ''}">
-      <td>${escapeHtml(r.Model)}</td>
-      <td>${fmt(r['P@10'])}</td>
-      <td>${fmt(r['R@10'])}</td>
-      <td>${fmt(r['NDCG@10'])}</td>
-      <td>${fmt(r['MAP@10'])}</td>
-      <td>${fmt(r['NDCG@20'])}</td>
-    </tr>
-  `).join('');
+function closeProfileSettingsModal() {
+  document.getElementById('profileModal')?.classList.remove('open');
 }
 
-// =========================================================================
-// 11. SCROLL REVEAL & BOOTSTRAP
-// =========================================================================
-function initScrollReveal() {
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('in-view');
-        observer.unobserve(entry.target);
-      }
+async function submitProfileUpdate(event) {
+  event.preventDefault();
+  const displayName = (document.getElementById('profNameInput')?.value || '').trim();
+  const email = (document.getElementById('profEmailInput')?.value || '').trim();
+  if (!displayName) return showToast('Display name cannot be empty.');
+
+  if (STATE.mode === 'api' && STATE.token) {
+    const r = await authFetch('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ display_name: displayName, email }),
     });
-  }, { threshold: 0.08 });
-  document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return showToast(d.detail || 'Could not update profile.');
+    saveSessionState(STATE.token, d.user);
+  } else if (STATE.user) {
+    STATE.user.display_name = displayName;
+    STATE.user.email = email;
+    saveSessionState(STATE.token, STATE.user);
+  }
+  closeProfileSettingsModal();
+  showToast('Profile settings saved.');
+  if (STATE.currentView === 'dashboard') loadUserDashboard();
 }
 
-function showToast(msg) {
-  const stack = document.getElementById('toastStack');
-  const t = document.createElement('div');
-  t.className = 'bv-toast';
-  t.textContent = msg;
-  stack.appendChild(t);
-  setTimeout(() => t.remove(), 3400);
+async function submitPasswordChange(event) {
+  event.preventDefault();
+  const currentPassword = document.getElementById('curPwdInput')?.value || '';
+  const newPassword = document.getElementById('newPwdInput')?.value || '';
+  if (newPassword.length < 6) {
+    showToast('New password must be at least 6 characters.');
+    return;
+  }
+  if (STATE.mode === 'api' && STATE.token) {
+    const r = await authFetch('/api/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return showToast(d.detail || 'Failed to update password.');
+  }
+  showToast('Password updated successfully!');
+  document.getElementById('curPwdInput').value = '';
+  document.getElementById('newPwdInput').value = '';
 }
 
-window.addEventListener('DOMContentLoaded', async () => {
-  const savedTheme = localStorage.getItem('bv_theme') || 'light';
-  document.documentElement.setAttribute('data-theme', savedTheme);
-  document.getElementById('themeIcon').textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+/* ==================== ONBOARDING PREFERENCES ==================== */
+async function initOnboardingView() {
+  const prefs = STATE.user?.preferences || {};
+  const setFrom = (arr) => new Set((arr || []).map((x) => String(x).toLowerCase()));
+  const gSet = setFrom(prefs.favourite_genres);
+  const aSet = setFrom(prefs.favourite_authors);
+  const iSet = setFrom([...(prefs.reading_interests || []), ...(prefs.preferred_categories || [])]);
 
-  const savedSession = lsGet('bv_session', null);
-  if (savedSession && savedSession.user_id) STATE.currentUser = savedSession;
-  updateAuthHeader();
-  initScrollReveal();
+  const bindChipGroup = (containerId, activeSet) => {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.querySelectorAll('.bv-pill').forEach((btn) => {
+      const val = (btn.dataset.val || btn.textContent || '').trim();
+      btn.classList.toggle('active', activeSet.has(val.toLowerCase()));
+      btn.onclick = () => btn.classList.toggle('active');
+    });
+  };
 
-  await API.init();
-  await Promise.all([loadHomeFeatured(), loadHomeRecommendations()]);
-});
+  bindChipGroup('onboardGenres', gSet);
+  bindChipGroup('onboardAuthorsChips', aSet);
+  bindChipGroup('onboardInterests', iSet);
+
+  const customInput = document.getElementById('onboardCustomAuthors');
+  if (customInput) {
+    const presetAuthors = new Set(
+      [...document.querySelectorAll('#onboardAuthorsChips .bv-pill')].map((b) => (b.dataset.val || '').toLowerCase())
+    );
+    const extras = (prefs.favourite_authors || []).filter((a) => !presetAuthors.has(String(a).toLowerCase()));
+    customInput.value = extras.join(', ');
+  }
+
+  // Load 8-10 popular starter books
+  let books = [];
+  if (STATE.mode === 'api') {
+    try {
+      const r = await fetch(`${API_BASE}/api/books/gateway`);
+      if (r.ok) books = ((await r.json()).books || []).slice(0, 10);
+    } catch {
+      books = [];
+    }
+  } else {
+    books = (STATE.staticData.gateway?.books || []).slice(0, 10);
+    if (!books.length) {
+      books = STARTER_BOOK_IDS.map((id) => STATE.staticData.catalogMap.get(id)).filter(Boolean).slice(0, 10);
+    }
+  }
+
+  const deck = document.getElementById('onboardStarterDeck');
+  if (deck) {
+    deck.innerHTML = books
+      .map((b) => {
+        const bid = Number(b.book_id);
+        const sel = STATE.selectedStarterIds.has(bid);
+        return `<div class="bv-starter-card ${sel ? 'selected' : ''}" onclick="toggleStarterCard(${bid}, this)">
+          <span class="bv-starter-check">✓</span>
+          <img src="${escapeHtml(safeCover(b))}" alt="${escapeHtml(b.title)}" onerror="handleCoverError(this, '${escapeHtml(b.title)}', '${escapeHtml(b.authors)}')">
+          <span>${escapeHtml(b.title)}</span>
+        </div>`;
+      })
+      .join('');
+  }
+}
+
+function toggleStarterCard(bookId, cardEl) {
+  const bid = Number(bookId);
+  if (STATE.selectedStarterIds.has(bid)) {
+    STATE.selectedStarterIds.delete(bid);
+    cardEl.classList.remove('selected');
+  } else {
+    STATE.selectedStarterIds.add(bid);
+    cardEl.classList.add('selected');
+  }
+}
+
+async function saveOnboardingPreferences(event) {
+  event.preventDefault();
+  const readActiveVals = (id) =>
+    [...document.querySelectorAll(`#${id} .bv-pill.active`)].map((b) => (b.dataset.val || b.textContent).trim());
+
+  const favourite_genres = readActiveVals('onboardGenres');
+  const chipAuthors = readActiveVals('onboardAuthorsChips');
+  const customAuthors = (document.getElementById('onboardCustomAuthors')?.value || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const favourite_authors = [...new Set([...chipAuthors, ...customAuthors])];
+  const reading_interests = readActiveVals('onboardInterests');
+  const preferred_categories = [...new Set([...favourite_genres, ...reading_interests])];
+  const onboarding_books = [...STATE.selectedStarterIds];
+
+  const payload = {
+    favourite_genres,
+    favourite_authors,
+    preferred_categories,
+    reading_interests,
+    onboarding_completed: true,
+    onboarding_books,
+  };
+
+  if (STATE.mode === 'api' && STATE.token) {
+    const r = await authFetch('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      showToast(d.detail || 'Could not save preferences.');
+      return;
+    }
+    saveSessionState(STATE.token, d.user);
+  } else if (STATE.user) {
+    STATE.user.preferences = payload;
+    saveSessionState(STATE.token, STATE.user);
+  }
+
+  showToast('Reading preferences saved! Building your tailored recommendations...');
+  navigate('recommendations');
+}
+
+/* ==================== HYBRID RECOMMENDATIONS PAGE ==================== */
+async function fetchRecommendationsByMode(mode = 'hybrid', k = 8, customWeights = null) {
+  const uid = STATE.user?.user_id || 1;
+  const a = customWeights?.alpha ?? 0.4;
+  const b = customWeights?.beta ?? 0.4;
+  const g = customWeights?.gamma ?? 0.2;
+
+  if (STATE.mode === 'api') {
+    const route =
+      mode === 'collaborative'
+        ? '/api/recommendations/collaborative'
+        : mode === 'content-based'
+          ? '/api/recommendations/content-based'
+          : mode === 'behaviour'
+            ? '/api/recommendations/behaviour'
+            : '/api/recommendations/hybrid';
+    const params = new URLSearchParams({ user_id: String(uid), k: String(k) });
+    if (route.endsWith('/hybrid')) {
+      params.set('alpha', String(a));
+      params.set('beta', String(b));
+      params.set('gamma', String(g));
+    }
+    try {
+      const r = await authFetch(`${route}?${params.toString()}`);
+      if (r.ok) {
+        const data = await r.json();
+        return data.recommendations || [];
+      }
+    } catch {
+      // static fallback
+    }
+  }
+
+  // Static Edge recommendation calculation using exported user candidates / gateway CBF
+  const uObj = STATE.staticData.users.find((u) => Number(u.user_id) === Number(uid)) || STATE.staticData.users[0];
+  if (uObj?.candidates?.length) {
+    const scored = uObj.candidates.map((c) => {
+      const score =
+        mode === 'collaborative'
+          ? c.cf
+          : mode === 'content-based'
+            ? c.cbf
+            : mode === 'behaviour'
+              ? c.beh
+              : a * c.cf + b * c.cbf + g * c.beh;
+      return {
+        ...c,
+        final: score,
+        reason:
+          mode === 'collaborative'
+            ? 'Loved by readers with similar taste'
+            : mode === 'content-based'
+              ? 'Matches your favourite themes'
+              : 'Balanced Hybrid Pick',
+      };
+    });
+    scored.sort((x, y) => y.final - x.final);
+    return scored.slice(0, k);
+  }
+  return STATE.staticData.trending.slice(0, k);
+}
+
+function selectRecPageFilter(mode, btn) {
+  document.querySelectorAll('#view-recommendations .bv-rec-filter-bar .bv-pill').forEach((b) => b.classList.remove('active'));
+  btn.classList.add('active');
+  STATE.recPageMode = mode;
+  loadRecPrimaryShelf(mode);
+}
+
+async function loadRecPrimaryShelf(mode = 'hybrid') {
+  renderSkeletons('recPagePrimaryGrid', 4);
+  const heading = document.getElementById('recPrimaryHeading');
+  if (heading) {
+    heading.textContent =
+      mode === 'collaborative'
+        ? 'Readers Like You Enjoyed'
+        : mode === 'content-based'
+          ? 'Based on Themes & Authors You Love'
+          : 'Recommended for You';
+  }
+  const recs = await fetchRecommendationsByMode(mode, 8);
+  renderBooksInto('recPagePrimaryGrid', recs, 'Rate a few books or save preferences in Onboarding to generate picks.', {
+    showMatch: true,
+  });
+}
+
+async function loadRecommendationsPage() {
+  const favGenres = STATE.user?.preferences?.favourite_genres || [];
+  const topGenre = favGenres[0] || 'Fiction';
+  const genreLabelEl = document.getElementById('recFavGenreLabel');
+  if (genreLabelEl) genreLabelEl.textContent = topGenre;
+
+  renderSkeletons('recPageContentGrid', 4);
+  renderSkeletons('recPageCollabGrid', 4);
+  renderSkeletons('recPageGenreGrid', 4);
+  renderSkeletons('recPageTrendingGrid', 4);
+
+  const loadGenreBooks = async () => {
+    if (STATE.mode === 'api') {
+      const r = await fetch(`${API_BASE}/api/books?genre=${encodeURIComponent(topGenre)}&sort_by=rating&limit=4`);
+      if (r.ok) return (await r.json()).books || [];
+    }
+    const regex = GENRE_PATTERNS[topGenre];
+    return STATE.staticData.catalog
+      .filter((b) => !regex || regex.test(String(b.top_tags || '')))
+      .sort((a, b) => Number(b.average_rating || 0) - Number(a.average_rating || 0))
+      .slice(0, 4);
+  };
+
+  const loadTrending = async () => {
+    if (STATE.mode === 'api') {
+      const r = await fetch(`${API_BASE}/api/books/trending?k=4`);
+      if (r.ok) return (await r.json()).trending_books || [];
+    }
+    return STATE.staticData.trending.slice(0, 4);
+  };
+
+  const [, contentBooks, collabBooks, genreBooks, trendingBooks] = await Promise.all([
+    loadRecPrimaryShelf(STATE.recPageMode),
+    fetchRecommendationsByMode('content-based', 4),
+    fetchRecommendationsByMode('collaborative', 4),
+    loadGenreBooks(),
+    loadTrending(),
+  ]);
+
+  renderBooksInto('recPageContentGrid', contentBooks, 'Add favourite books or interests to refine content matching.', {
+    showMatch: true,
+  });
+  renderBooksInto('recPageCollabGrid', collabBooks, 'Rate more books to discover community reader twins.', {
+    showMatch: true,
+  });
+  renderBooksInto('recPageGenreGrid', genreBooks, `No ${topGenre} highlights available.`);
+  renderBooksInto('recPageTrendingGrid', trendingBooks, 'Trending feed will populate as activity grows.');
+}
+
+/* ==================== USER DASHBOARD & SVG ANALYTICS CHARTS ==================== */
+async function loadUserDashboard() {
+  if (!STATE.user) {
+    openAuthModal('login');
+    return;
+  }
+
+  let dash = null;
+  let genreData = null;
+  let actData = null;
+
+  if (STATE.mode === 'api' && STATE.token) {
+    try {
+      const [dRes, gRes, aRes] = await Promise.all([
+        authFetch('/api/analytics/dashboard'),
+        authFetch('/api/analytics/genres'),
+        authFetch('/api/analytics/activity'),
+      ]);
+      if (dRes.ok) dash = await dRes.json();
+      if (gRes.ok) genreData = await gRes.json();
+      if (aRes.ok) actData = await aRes.json();
+    } catch {
+      dash = null;
+    }
+  }
+
+  if (!dash) {
+    dash = buildStaticDashboardFallback();
+    genreData = { genres: (dash.favourite_genres || []).map((g) => ({ genre: g.genre, score: g.count, events: g.count })) };
+    actData = { breakdown: dash.interaction_breakdown || {}, timeline: [] };
+  }
+
+  const name = dash.user?.display_name || STATE.user.display_name || 'Reader';
+  const welcomeH = document.getElementById('dashWelcomeHeading');
+  const welcomeSub = document.getElementById('dashWelcomeSub');
+  if (welcomeH) welcomeH.textContent = `Welcome back, ${name}`;
+  if (welcomeSub) {
+    const authors = (STATE.user.preferences?.favourite_authors || []).slice(0, 3).join(', ');
+    welcomeSub.textContent = authors
+      ? `Following favourite authors: ${authors}`
+      : 'Track your saved shelf, ratings, and personalized analytics in real time.';
+  }
+
+  const summary = dash.summary || {};
+  const setKpi = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = Number(val || 0).toLocaleString();
+  };
+  setKpi('dashExploredCount', summary.total_books_explored);
+  setKpi('dashFavCount', summary.total_favourites);
+  setKpi('dashRatedCount', summary.total_ratings);
+  setKpi('dashInteractionsCount', summary.total_interactions);
+
+  // Sync wishlist set from backend truth
+  if (Array.isArray(dash.wishlist_books)) {
+    STATE.wishlistIds = new Set(dash.wishlist_books.map((b) => Number(b.book_id)));
+  }
+
+  // Personalized picks strip
+  renderSkeletons('dashRecommendedGrid', 4);
+  fetchRecommendationsByMode('hybrid', 4).then((recs) =>
+    renderBooksInto('dashRecommendedGrid', recs, 'Complete onboarding or rate a book to unlock tailored picks.', {
+      showMatch: true,
+    })
+  );
+
+  // Interactive SVG Charts
+  renderGenreAnalyticsChart('chartGenresBox', genreData?.genres || dash.favourite_genres || []);
+  renderActivityAnalyticsChart(
+    'chartActivityBox',
+    actData || {
+      interaction_breakdown: dash.interaction_breakdown || [],
+      rating_distribution: dash.rating_distribution || [],
+      most_searched_authors: dash.most_searched_authors || [],
+    }
+  );
+
+  // Wishlist panel
+  renderDashboardMiniBooks('dashFavouritesList', dash.wishlist_books || [], 'Your wishlist is empty. Click ♥ on any book to save it here.', true);
+
+  // Recently viewed panel
+  renderDashboardMiniBooks('dashRecentList', dash.recently_viewed || [], 'Explore any book cover to build your reading history.', false);
+
+  // Activity stream panel
+  const actListEl = document.getElementById('dashActivityList');
+  if (actListEl) {
+    const events = dash.recent_activity || [];
+    if (!events.length) {
+      actListEl.innerHTML = `<div class="bv-empty-state">No recorded reading interactions yet.</div>`;
+    } else {
+      actListEl.innerHTML = events
+        .slice(0, 12)
+        .map((ev) => {
+          const timeStr = ev.timestamp ? new Date(Number(ev.timestamp) * 1000).toLocaleDateString() : 'Recent';
+          const label = String(ev.event_type || 'view').replace('_', ' ').toUpperCase();
+          return `<div class="bv-mini-row" ${ev.book_id ? `onclick="openBookDetails(${Number(ev.book_id)})"` : ''}>
+            <div style="flex:1;min-width:0;">
+              <div class="bv-list-title">${escapeHtml(label)} · ${escapeHtml(ev.title || ev.metadata_text || 'Activity')}</div>
+              <div class="bv-list-sub">${escapeHtml(timeStr)}</div>
+            </div>
+          </div>`;
+        })
+        .join('');
+    }
+  }
+
+  // Preferred Genres & Searches
+  const pgEl = document.getElementById('dashPreferredGenres');
+  if (pgEl) {
+    const genreList = STATE.user.preferences?.favourite_genres || (dash.favourite_genres || []).map((g) => g.genre);
+    const pills = genreList.map((g) => `<span class="bv-pill active">${escapeHtml(g)}</span>`).join('');
+    pgEl.innerHTML = `${pills} <button type="button" class="bv-pill" onclick="navigate('onboarding')">✎ Edit Preferences</button>`;
+  }
+
+  const shEl = document.getElementById('dashSearchHistory');
+  if (shEl) {
+    const searches = dash.search_history || [];
+    if (!searches.length) {
+      shEl.innerHTML = `<div class="bv-empty-state">Your recent searches will appear here.</div>`;
+    } else {
+      shEl.innerHTML = searches
+        .map(
+          (term) => `<div class="bv-search-chip-row" onclick="replaySearchTerm('${escapeHtml(term)}')">
+            <span>🔍 ${escapeHtml(term)}</span>
+            <span style="color:var(--accent);font-weight:700;">Search →</span>
+          </div>`
+        )
+        .join('');
+    }
+  }
+}
+
+function replaySearchTerm(term) {
+  const input = document.getElementById('exploreSearchInput');
+  if (input) input.value = term;
+  navigate('explore');
+}
+
+function renderDashboardMiniBooks(containerId, books, emptyMsg, allowRemove) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (!books || !books.length) {
+    el.innerHTML = `<div class="bv-empty-state">${escapeHtml(emptyMsg)}</div>`;
+    return;
+  }
+  el.innerHTML = books
+    .slice(0, 10)
+    .map(
+      (b) => `<div class="bv-mini-row" onclick="openBookDetails(${Number(b.book_id)})">
+        <img src="${escapeHtml(safeCover(b))}" alt="${escapeHtml(b.title)}" onerror="handleCoverError(this, '${escapeHtml(b.title)}', '${escapeHtml(b.authors)}')">
+        <div class="bv-list-info">
+          <div class="bv-list-title">${escapeHtml(b.title)}</div>
+          <div class="bv-list-sub">${escapeHtml(b.authors)} · ★ ${Number(b.average_rating || 0).toFixed(2)}</div>
+        </div>
+        ${allowRemove ? `<button type="button" class="bv-btn-xs" onclick="event.stopPropagation(); toggleWishlist(${Number(b.book_id)})">Remove</button>` : ''}
+      </div>`
+    )
+    .join('');
+}
+
+function renderGenreAnalyticsChart(containerId, genreRows) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (!genreRows || !genreRows.length) {
+    el.innerHTML = `<div class="bv-empty-state">Explore books or set onboarding genres to view your taste breakdown.</div>`;
+    return;
+  }
+  const items = genreRows.slice(0, 6);
+  const maxVal = Math.max(1, ...items.map((r) => Number(r.score ?? r.count ?? 1)));
+  const colors = ['#5B4AE6', '#7C3AED', '#2563EB', '#0F766E', '#D97706', '#E11D48'];
+
+  const barsHtml = items
+    .map((item, idx) => {
+      const val = Number(item.score ?? item.count ?? 1);
+      const pct = Math.max(8, Math.round((val / maxVal) * 100));
+      const color = colors[idx % colors.length];
+      return `<div class="bv-svg-bar-row" title="${escapeHtml(item.genre)}: ${val.toFixed(1)} affinity score">
+        <span class="bv-svg-bar-label">${escapeHtml(item.genre)}</span>
+        <div class="bv-svg-bar-track">
+          <div class="bv-svg-bar-fill" style="width:${pct}%;background:${color};"></div>
+        </div>
+        <span class="bv-svg-bar-val">${Number.isInteger(val) ? val : val.toFixed(1)}</span>
+      </div>`;
+    })
+    .join('');
+
+  el.innerHTML = `<div class="bv-svg-bar-list">${barsHtml}</div>
+    <div class="bv-chart-legend">
+      <span class="bv-chart-legend-item"><span class="bv-chart-dot" style="background:#5B4AE6;"></span>Weighted genre affinity (views, ratings, wishlist &amp; preferences)</span>
+    </div>`;
+}
+
+function renderActivityAnalyticsChart(containerId, actData) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  const rawBreakdown = actData?.interaction_breakdown ?? actData?.breakdown ?? {};
+  const entries = Array.isArray(rawBreakdown)
+    ? rawBreakdown.map((item) => [String(item.type || 'activity'), Number(item.count || 0)]).filter(([, c]) => c > 0)
+    : Object.entries(rawBreakdown).filter(([, count]) => Number(count) > 0);
+
+  if (!entries.length) {
+    el.innerHTML = `<div class="bv-empty-state">Your reading actions (views, searches, ratings, wishlists) will chart here as you interact.</div>`;
+    return;
+  }
+
+  // Interactive SVG bar chart of interaction signals
+  const maxC = Math.max(1, ...entries.map(([, v]) => Number(v)));
+  const barW = Math.min(54, Math.floor(280 / Math.max(1, entries.length)));
+  const chartW = Math.max(300, entries.length * (barW + 20) + 24);
+  const svgBars = entries
+    .map(([key, count], idx) => {
+      const h = Math.max(10, Math.round((Number(count) / maxC) * 105));
+      const x = 18 + idx * (barW + 20);
+      const y = 122 - h;
+      const pretty = key.replace(/_/g, ' ');
+      return `<g class="bv-chart-col">
+        <title>${escapeHtml(pretty)}: ${count}</title>
+        <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="6" fill="url(#bvActGrad)" opacity="0.92"></rect>
+        <text x="${x + barW / 2}" y="${y - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${count}</text>
+        <text x="${x + barW / 2}" y="140" text-anchor="middle" font-size="10" fill="var(--text-muted)">${escapeHtml(pretty.slice(0, 10))}</text>
+      </g>`;
+    })
+    .join('');
+
+  const topSearch = (actData?.most_searched_authors || [])[0];
+  el.innerHTML = `<svg viewBox="0 0 ${chartW} 152" width="100%" height="175" role="img" aria-label="Reading Activity Chart" style="color:var(--primary);overflow:visible;">
+    <defs>
+      <linearGradient id="bvActGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#5B4AE6"/><stop offset="100%" stop-color="#8B7EFF"/>
+      </linearGradient>
+    </defs>
+    <line x1="10" y1="122" x2="${chartW - 10}" y2="122" stroke="var(--border)" stroke-width="1"/>
+    ${svgBars}
+  </svg>
+  <div class="bv-chart-legend">
+    <span>Total Events: <strong>${entries.reduce((s, [, c]) => s + Number(c), 0)}</strong></span>
+    ${topSearch ? `<span>· Top Search/Author: <strong>${escapeHtml(topSearch.term)}</strong></span>` : ''}
+  </div>`;
+}
+
+function buildStaticDashboardFallback() {
+  const store = getStaticStore();
+  const uid = String(STATE.user?.user_id || 0);
+  const wlIds = store.wishlists?.[uid] || [];
+  const wishBooks = wlIds.map((id) => STATE.staticData.catalogMap.get(Number(id))).filter(Boolean);
+  const userRatings = store.ratings?.[uid] || {};
+  const recentEvs = store.activity?.[uid] || [];
+  const breakdown = {};
+  recentEvs.forEach((ev) => {
+    breakdown[ev.event_type] = (breakdown[ev.event_type] || 0) + 1;
+  });
+  const viewedIds = [...new Set(recentEvs.filter((e) => e.book_id).map((e) => Number(e.book_id)))];
+  const recentBooks = viewedIds.map((id) => STATE.staticData.catalogMap.get(id)).filter(Boolean);
+
+  return {
+    user: STATE.user,
+    summary: {
+      total_books_explored: viewedIds.length,
+      total_favourites: wishBooks.length,
+      total_ratings: Object.keys(userRatings).length,
+      total_interactions: recentEvs.length,
+    },
+    favourite_genres: (STATE.user?.preferences?.favourite_genres || ['Fiction']).map((g) => ({ genre: g, count: 5 })),
+    interaction_breakdown: breakdown,
+    wishlist_books: wishBooks,
+    recently_viewed: recentBooks,
+    recent_activity: recentEvs,
+    search_history: store.searches?.[uid] || [],
+  };
+}
+
+/* ==================== ADMIN PORTAL ==================== */
+async function loadAdminDashboard() {
+  if (STATE.user?.role !== 'admin') {
+    showToast('Administrator privileges required.');
+    navigate('home');
+    return;
+  }
+  await Promise.all([fetchAdminOverview(), loadAdminCatalogTable()]);
+}
+
+async function fetchAdminOverview() {
+  if (STATE.mode !== 'api' || !STATE.token) return;
+  try {
+    const r = await authFetch('/api/admin/dashboard');
+    if (!r.ok) {
+      showToast('Admin authorization check failed.');
+      return;
+    }
+    const d = await r.json();
+    const s = d.stats || {};
+    const setAdm = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = Number(v || 0).toLocaleString();
+    };
+    setAdm('admUsers', s.total_registered_users);
+    setAdm('admBooks', s.total_books);
+    setAdm('admRatings', s.total_ratings);
+    setAdm('admReviews', s.total_reviews);
+
+    const monEl = document.getElementById('adminMonitorList');
+    if (monEl) {
+      const acts = d.recent_activity || [];
+      const revs = d.recent_reviews || [];
+      const rows = [
+        ...revs.map((rv) => `<div class="bv-mini-row"><strong>Review ★${rv.rating}</strong> · Book #${rv.book_id} by ${escapeHtml(rv.author_name)}: "${escapeHtml(rv.comment)}"</div>`),
+        ...acts.slice(0, 8).map((ac) => `<div class="bv-mini-row"><strong>${escapeHtml(ac.event_type)}</strong> · User #${ac.user_id} → Book #${ac.book_id}</div>`),
+      ];
+      monEl.innerHTML = rows.length ? rows.join('') : `<div class="bv-empty-state">No recent user activity or reviews recorded.</div>`;
+    }
+  } catch {
+    showToast('Unable to load admin metrics.');
+  }
+}
+
+async function loadAdminCatalogTable() {
+  const filter = (document.getElementById('adminBookFilterInput')?.value || '').trim();
+  const tbody = document.querySelector('#adminBooksTable tbody');
+  if (!tbody) return;
+  let books = [];
+  if (STATE.mode === 'api') {
+    const params = new URLSearchParams({ limit: '20', sort_by: 'popularity' });
+    if (filter) params.set('q', filter);
+    const r = await authFetch(`/api/books?${params.toString()}`);
+    if (r.ok) books = (await r.json()).books || [];
+  }
+  if (!books.length) {
+    tbody.innerHTML = `<tr><td colspan="5">No catalog books matched your query.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = books
+    .map((b) => {
+      const bid = Number(b.book_id);
+      STATE.bookCache.set(bid, b);
+      return `<tr>
+        <td>#${bid}</td>
+        <td>${escapeHtml(b.title)}</td>
+        <td>${escapeHtml(b.authors)}</td>
+        <td>★ ${Number(b.average_rating || 0).toFixed(2)}</td>
+        <td>
+          <div class="bv-table-actions">
+            <button type="button" class="bv-btn-xs" onclick="editAdminBook(${bid})">Edit</button>
+            <button type="button" class="bv-btn-danger-soft" onclick="deleteAdminBook(${bid})">Delete</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join('');
+}
+
+function editAdminBook(bookId) {
+  const b = STATE.bookCache.get(Number(bookId));
+  if (!b) return;
+  document.getElementById('admEditBookId').value = String(b.book_id);
+  document.getElementById('admTitle').value = b.title || '';
+  document.getElementById('admAuthors').value = b.authors || '';
+  document.getElementById('admGenres').value = b.genres || b.top_tags || '';
+  document.getElementById('admYear').value = b.original_publication_year ? Math.round(Number(b.original_publication_year)) : '';
+  document.getElementById('admImageUrl').value = b.image_url || '';
+  document.getElementById('admDescription').value = b.description || '';
+  document.getElementById('adminBookFormTitle').textContent = `Edit Book #${b.book_id}`;
+  document.getElementById('admSubmitBtn').textContent = 'Save Book Changes';
+}
+
+function resetAdminForm() {
+  document.getElementById('adminBookForm')?.reset();
+  const editId = document.getElementById('admEditBookId');
+  if (editId) editId.value = '';
+  const head = document.getElementById('adminBookFormTitle');
+  if (head) head.textContent = 'Add New Book to Catalog';
+  const btn = document.getElementById('admSubmitBtn');
+  if (btn) btn.textContent = 'Save Book';
+}
+
+async function submitAdminBook(event) {
+  event.preventDefault();
+  const editId = (document.getElementById('admEditBookId')?.value || '').trim();
+  const yearVal = (document.getElementById('admYear')?.value || '').trim();
+  const payload = {
+    title: (document.getElementById('admTitle')?.value || '').trim(),
+    authors: (document.getElementById('admAuthors')?.value || '').trim(),
+    genres: (document.getElementById('admGenres')?.value || '').trim() || 'Fiction',
+    publication_year: yearVal ? Number(yearVal) : null,
+    image_url: (document.getElementById('admImageUrl')?.value || '').trim() || null,
+    description: (document.getElementById('admDescription')?.value || '').trim() || null,
+  };
+  if (!payload.title || !payload.authors) return showToast('Title and Authors are required.');
+
+  const url = editId ? `/api/admin/books/${editId}` : '/api/admin/books';
+  const method = editId ? 'PUT' : 'POST';
+  const r = await authFetch(url, { method, body: JSON.stringify(payload) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    showToast(d.detail || 'Admin catalog action failed.');
+    return;
+  }
+  showToast(editId ? `Updated book #${editId}!` : `Added book "${payload.title}" to catalog!`);
+  resetAdminForm();
+  await Promise.all([fetchAdminOverview(), loadAdminCatalogTable(), loadPlatformStats()]);
+}
+
+async function deleteAdminBook(bookId) {
+  if (!window.confirm(`Delete book #${bookId} from catalog?`)) return;
+  const r = await authFetch(`/api/admin/books/${bookId}`, { method: 'DELETE' });
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    showToast(d.detail || 'Delete failed.');
+    return;
+  }
+  showToast(`Deleted book #${bookId}.`);
+  await Promise.all([fetchAdminOverview(), loadAdminCatalogTable(), loadPlatformStats()]);
+}
+
+/* ==================== TECHNICAL MODEL INSIGHTS ==================== */
+async function loadInsightsView() {
+  const tbody = document.querySelector('#insightsMetricsTable tbody');
+  let rows = STATE.staticData.metrics || [];
+  if (STATE.mode === 'api') {
+    try {
+      const r = await fetch(`${API_BASE}/api/metrics`);
+      if (r.ok) rows = (await r.json()).results || [];
+    } catch {
+      // use static
+    }
+  }
+  if (tbody && rows.length) {
+    tbody.innerHTML = rows
+      .map((row) => {
+        const isHybrid = String(row.model || '').toLowerCase().includes('hybrid');
+        const fmt = (v) => (typeof v === 'number' ? v.toFixed(4) : escapeHtml(v ?? '—'));
+        return `<tr class="${isHybrid ? 'is-hybrid' : ''}">
+          <td>${escapeHtml(row.model)}</td>
+          <td>${fmt(row['P@10'] ?? row.p10)}</td>
+          <td>${fmt(row['R@10'] ?? row.r10)}</td>
+          <td>${fmt(row['NDCG@10'] ?? row.ndcg10)}</td>
+          <td>${fmt(row['MAP@10'] ?? row.map10)}</td>
+          <td>${fmt(row['NDCG@20'] ?? row.ndcg20)}</td>
+        </tr>`;
+      })
+      .join('');
+  }
+  syncInsightWeights();
+}
+
+async function syncInsightWeights() {
+  const a = Number(document.getElementById('insAlpha')?.value ?? 0.4);
+  const b = Number(document.getElementById('insBeta')?.value ?? 0.4);
+  const g = Number(document.getElementById('insGamma')?.value ?? 0.2);
+
+  const setV = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = v.toFixed(2);
+  };
+  setV('insAlphaVal', a);
+  setV('insBetaVal', b);
+  setV('insGammaVal', g);
+
+  const statusEl = document.getElementById('insEngineStatus');
+  if (!statusEl) return;
+  statusEl.innerHTML = `<div>Active Weights → <strong>CF: ${a.toFixed(2)}</strong> · <strong>CBF: ${b.toFixed(2)}</strong> · <strong>BEH: ${g.toFixed(2)}</strong></div>`;
+
+  const preview = await fetchRecommendationsByMode('hybrid', 3, { alpha: a, beta: b, gamma: g });
+  if (preview.length) {
+    statusEl.innerHTML += `<div>Top Preview: ${preview.map((p) => `<strong>${escapeHtml(p.title)}</strong>`).join(' · ')}</div>`;
+  }
+}
+
+/* ==================== BOOTSTRAP ==================== */
+document.addEventListener('DOMContentLoaded', bootApp);

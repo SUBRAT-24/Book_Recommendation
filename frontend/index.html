@@ -1,18 +1,14 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
-
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BookVerse — Discover Stories That Match Your World.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-    rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-
 <body>
 
   <!-- ==================== STICKY EDITORIAL NAVBAR ==================== -->
@@ -21,10 +17,8 @@
       <a class="bv-brand" href="#home" onclick="navigate('home'); return false;">
         <div class="bv-logo-mark" aria-hidden="true">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-              stroke-linejoin="round" />
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" stroke="currentColor"
-              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
         <div class="bv-brand-text">
@@ -36,25 +30,20 @@
       <nav class="bv-nav-links" id="navLinks" aria-label="Main navigation">
         <button class="bv-nav-link active" data-nav="home" onclick="navigate('home')">Home</button>
         <button class="bv-nav-link" data-nav="explore" onclick="navigate('explore')">Explore Books</button>
-        <button class="bv-nav-link" data-nav="recommendations"
-          onclick="navigate('recommendations')">Recommendations</button>
-        <button class="bv-nav-link" data-nav="how-it-works" onclick="scrollToSection('section-how-it-works')">How It
-          Works</button>
+        <button class="bv-nav-link" data-nav="recommendations" onclick="navigate('recommendations')">Recommendations</button>
+        <button class="bv-nav-link" data-nav="how-it-works" onclick="scrollToSection('section-how-it-works')">How It Works</button>
         <button class="bv-nav-link" data-nav="about" onclick="scrollToSection('section-about')">About</button>
-        <button class="bv-nav-link" id="navDashboardBtn" data-nav="dashboard" onclick="navigate('dashboard')"
-          style="display:none;">My Dashboard</button>
+        <button class="bv-nav-link" id="navDashboardBtn" data-nav="dashboard" onclick="navigate('dashboard')" style="display:none;">My Dashboard</button>
+        <button class="bv-nav-link" id="navAdminBtn" data-nav="admin" onclick="navigate('admin')" style="display:none;">Admin</button>
       </nav>
 
       <div class="bv-nav-actions">
         <button class="bv-icon-btn" onclick="openQuickSearch()" aria-label="Search books" title="Search books">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
         </button>
-        <button class="bv-icon-btn" id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle theme"
-          title="Switch Light / Dark Theme">
+        <button class="bv-icon-btn" id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle theme" title="Switch Light / Dark Theme">
           <span id="themeIcon">🌙</span>
         </button>
 
@@ -82,11 +71,10 @@
       <button class="bv-mobile-link" onclick="navigate('home'); toggleMobileMenu()">Home</button>
       <button class="bv-mobile-link" onclick="navigate('explore'); toggleMobileMenu()">Explore Books</button>
       <button class="bv-mobile-link" onclick="navigate('recommendations'); toggleMobileMenu()">Recommendations</button>
-      <button class="bv-mobile-link" onclick="scrollToSection('section-how-it-works'); toggleMobileMenu()">How It
-        Works</button>
+      <button class="bv-mobile-link" onclick="scrollToSection('section-how-it-works'); toggleMobileMenu()">How It Works</button>
       <button class="bv-mobile-link" onclick="scrollToSection('section-about'); toggleMobileMenu()">About</button>
-      <button class="bv-mobile-link" id="mobileDashboardLink" onclick="navigate('dashboard'); toggleMobileMenu()"
-        style="display:none;">My Dashboard</button>
+      <button class="bv-mobile-link" id="mobileDashboardLink" onclick="navigate('dashboard'); toggleMobileMenu()" style="display:none;">My Dashboard</button>
+      <button class="bv-mobile-link" id="mobileAdminLink" onclick="navigate('admin'); toggleMobileMenu()" style="display:none;">Admin Panel</button>
       <div class="bv-mobile-auth" id="mobileAuthRow">
         <button class="bv-btn-ghost full" onclick="openAuthModal('login'); toggleMobileMenu()">Login</button>
         <button class="bv-btn-primary full" onclick="openAuthModal('register'); toggleMobileMenu()">Get Started</button>
@@ -94,18 +82,18 @@
     </div>
   </header>
 
-  <!-- Quick Search Overlay Bar -->
+  <!-- Quick Global Search Overlay with Autocomplete Suggestions -->
   <div class="bv-search-overlay" id="quickSearchOverlay" onclick="if(event.target===this) closeQuickSearch()">
-    <div class="bv-search-bar-modal">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round">
-        <circle cx="11" cy="11" r="8" />
-        <line x1="21" y1="21" x2="16.65" y2="16.65" />
-      </svg>
-      <input type="text" id="quickSearchInput"
-        placeholder="Search by book title, author, or genre (e.g., Fantasy, Agatha Christie, Dune)..." />
-      <button class="bv-btn-primary sm" onclick="submitQuickSearch()">Search</button>
-      <button class="bv-icon-btn" onclick="closeQuickSearch()" aria-label="Close search">✕</button>
+    <div class="bv-search-modal-wrap">
+      <div class="bv-search-bar-modal">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input type="text" id="quickSearchInput" placeholder="Search by book title, author, genre, or keyword..." autocomplete="off" />
+        <button class="bv-btn-primary sm" onclick="submitQuickSearch()">Search</button>
+        <button class="bv-icon-btn" onclick="closeQuickSearch()" aria-label="Close search">✕</button>
+      </div>
+      <div class="bv-search-suggestions" id="quickSearchSuggestions" style="display:none;"></div>
     </div>
   </div>
 
@@ -124,18 +112,16 @@
               Find Your Next <span class="bv-gradient-text">Favourite Book</span>.
             </h1>
             <p class="bv-hero-desc">
-              Explore a world of books selected around your interests. Our intelligent recommendation system learns what
-              you love and helps you discover your next great read.
+              Explore a world of books selected around your interests. Our intelligent recommendation system learns what you love and helps you discover your next great read.
             </p>
             <div class="bv-hero-cta">
               <button class="bv-btn-primary lg" onclick="navigate('explore')">Explore Books</button>
-              <button class="bv-btn-secondary lg" onclick="navigate('recommendations')">Get Personalized
-                Recommendations</button>
+              <button class="bv-btn-secondary lg" onclick="navigate('recommendations')">Get Personalized Recommendations</button>
             </div>
             <div class="bv-hero-highlights">
               <span>✓ Personalized discovery</span>
               <span>✓ Smart recommendations</span>
-              <span>✓ Thousands of stories</span>
+              <span>✓ <span id="heroBookCountLabel">10,000 curated titles</span></span>
             </div>
           </div>
 
@@ -151,8 +137,7 @@
                   <img src="https://images.gr-assets.com/books/1320399351m/1885.jpg" alt="Pride and Prejudice" />
                 </div>
                 <div class="bv-showcase-card card-front" onclick="openBookDetails(2)">
-                  <img src="https://images.gr-assets.com/books/1474154022m/3.jpg"
-                    alt="Harry Potter and the Sorcerer's Stone" />
+                  <img src="https://images.gr-assets.com/books/1474154022m/3.jpg" alt="Harry Potter and the Sorcerer's Stone" />
                   <div class="bv-showcase-meta">
                     <span class="bv-showcase-genre">Fantasy</span>
                     <span class="bv-showcase-rating">★ 4.44</span>
@@ -181,17 +166,13 @@
             <button class="bv-pill" data-cat="Fiction" onclick="selectHomeCategory(this)">Fiction</button>
             <button class="bv-pill" data-cat="Mystery" onclick="selectHomeCategory(this)">Mystery</button>
             <button class="bv-pill" data-cat="Romance" onclick="selectHomeCategory(this)">Romance</button>
-            <button class="bv-pill" data-cat="Science Fiction" onclick="selectHomeCategory(this)">Science
-              Fiction</button>
+            <button class="bv-pill" data-cat="Science Fiction" onclick="selectHomeCategory(this)">Science Fiction</button>
             <button class="bv-pill" data-cat="Fantasy" onclick="selectHomeCategory(this)">Fantasy</button>
             <button class="bv-pill" data-cat="Technology" onclick="selectHomeCategory(this)">Technology</button>
-            <button class="bv-pill" data-cat="Self-Development"
-              onclick="selectHomeCategory(this)">Self-Development</button>
+            <button class="bv-pill" data-cat="Self-Development" onclick="selectHomeCategory(this)">Self-Development</button>
           </div>
 
-          <div class="bv-books-grid" id="homeFeaturedGrid">
-            <!-- Populated cleanly from real catalog/trending backend -->
-          </div>
+          <div class="bv-books-grid" id="homeFeaturedGrid"></div>
         </div>
       </section>
 
@@ -201,20 +182,16 @@
           <div class="bv-section-head centered">
             <div>
               <h2 class="bv-section-title">How BookVerse Understands Your Taste</h2>
-              <p class="bv-section-sub">Three thoughtful ways our platform learns what brings your reading list to life.
-              </p>
+              <p class="bv-section-sub">Three thoughtful ways our platform learns what brings your reading list to life.</p>
             </div>
           </div>
 
           <div class="bv-how-grid">
             <article class="bv-how-card">
               <div class="bv-how-icon icon-navy">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                  stroke-linecap="round">
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                 </svg>
               </div>
               <h3>Readers Like You</h3>
@@ -223,10 +200,9 @@
 
             <article class="bv-how-card">
               <div class="bv-how-icon icon-purple">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                  stroke-linecap="round">
-                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
                 </svg>
               </div>
               <h3>Books That Match Your Interests</h3>
@@ -235,16 +211,12 @@
 
             <article class="bv-how-card">
               <div class="bv-how-icon icon-lavender">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                  stroke-linecap="round">
-                  <path d="M12 20V10" />
-                  <path d="M18 20V4" />
-                  <path d="M6 20v-4" />
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/>
                 </svg>
               </div>
               <h3>Recommendations That Learn</h3>
-              <p>Our system understands your reading preferences through your searches, ratings, favourites, and
-                interactions.</p>
+              <p>Our system understands your reading preferences through your searches, ratings, favourites, and interactions.</p>
             </article>
           </div>
         </div>
@@ -256,16 +228,12 @@
           <div class="bv-section-head">
             <div>
               <h2 class="bv-section-title">Recommended Just for You</h2>
-              <p class="bv-section-sub" id="homeRecSubtitle">Tailored suggestions powered by your reading profile and
-                similar book lovers.</p>
+              <p class="bv-section-sub">Tailored suggestions powered by our hybrid engine combining reader peers, content similarity, and live reading activity.</p>
             </div>
             <div class="bv-rec-filter-bar">
-              <button class="bv-pill active" data-mode="best" onclick="selectHomeRecFilter('best', this)">Best
-                Matches</button>
-              <button class="bv-pill" data-mode="similar" onclick="selectHomeRecFilter('similar', this)">Similar
-                Books</button>
-              <button class="bv-pill" data-mode="popular" onclick="selectHomeRecFilter('popular', this)">Popular with
-                Similar Readers</button>
+              <button class="bv-pill active" data-mode="hybrid" onclick="selectHomeRecFilter('hybrid', this)">Best Matches</button>
+              <button class="bv-pill" data-mode="content-based" onclick="selectHomeRecFilter('content-based', this)">Similar Books</button>
+              <button class="bv-pill" data-mode="collaborative" onclick="selectHomeRecFilter('collaborative', this)">Popular with Similar Readers</button>
             </div>
           </div>
 
@@ -274,70 +242,144 @@
           <div class="bv-cta-strip">
             <div>
               <h3>Want recommendations tailored specifically to your shelf?</h3>
-              <p>Pick three books you love or sign in to save your favourites, ratings, and personalized lists.</p>
+              <p>Create a free account to select your favourite genres &amp; authors and save books across sessions.</p>
             </div>
             <div class="bv-cta-strip-btns">
-              <button class="bv-btn-primary" onclick="navigate('recommendations')">Personalize My Taste</button>
-              <button class="bv-btn-ghost" id="homeStripAuthBtn" onclick="openAuthModal('register')">Create Free
-                Account</button>
+              <button class="bv-btn-primary" onclick="navigate('recommendations')">Open Recommendation Hub</button>
+              <button class="bv-btn-ghost" id="homeStripAuthBtn" onclick="openAuthModal('register')">Create Free Account</button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 5. ABOUT BOOKVERSE SECTION -->
+      <!-- 5. ABOUT BOOKVERSE SECTION (REAL DB STATISTICS) -->
       <section class="bv-section bv-section-subtle reveal" id="section-about">
         <div class="bv-container bv-about-grid">
           <div class="bv-about-copy">
             <span class="bv-eyebrow">ABOUT BOOKVERSE</span>
             <h2 class="bv-section-title">Built for Readers Who Love Great Stories</h2>
             <p>
-              BookVerse combines collaborative reader tastes, literary content understanding, and real-time reading
-              preferences across 10,000 curated titles to help every reader find stories worth finishing.
+              BookVerse blends collaborative reader tastes, content-based TF-IDF similarity, and time-decayed reading activity across a curated database of books to connect readers with stories worth finishing.
             </p>
             <p class="bv-muted-note">
-              Looking to inspect the underlying recommender weights, validation benchmarks, and behavioural decay curves
-              for evaluation?
+              Inspect empirical model benchmarks, validation curves, and live hybrid weights in the technical section:
             </p>
             <div class="bv-about-actions">
               <button class="bv-btn-secondary" onclick="navigate('insights')">Model Insights &amp; Evaluation →</button>
             </div>
           </div>
-          <div class="bv-about-highlights">
+          <div class="bv-about-highlights" id="realStatsContainer">
             <div class="bv-about-stat">
-              <strong>10,000+</strong>
-              <span>Books across genres &amp; classics</span>
+              <strong id="statTotalBooks">--</strong>
+              <span>Books in Database</span>
             </div>
             <div class="bv-about-stat">
-              <strong>3 Signals</strong>
-              <span>Collaborative, content &amp; activity blended</span>
+              <strong id="statRegisteredUsers">--</strong>
+              <span>Registered Reader Accounts</span>
             </div>
             <div class="bv-about-stat">
-              <strong>Instant</strong>
-              <span>Adapts live as you rate &amp; save books</span>
+              <strong id="statGenres">8</strong>
+              <span>Primary Book Genres</span>
+            </div>
+            <div class="bv-about-stat">
+              <strong id="statActivity">--</strong>
+              <span>Saved Community Ratings &amp; Interactions</span>
             </div>
           </div>
         </div>
       </section>
     </section>
 
-    <!-- ==================== EXPLORE BOOKS VIEW ==================== -->
+    <!-- ==================== ONBOARDING PREFERENCES PAGE ==================== -->
+    <section id="view-onboarding" class="bv-view">
+      <div class="bv-container bv-page-pad">
+        <div class="bv-onboarding-box">
+          <span class="bv-eyebrow">STEP 2 OF 2 • PERSONALIZE YOUR LIBRARY</span>
+          <h1 class="bv-section-title">Tell BookVerse What You Love to Read</h1>
+          <p class="bv-section-sub" style="margin-bottom:24px;">Your selections initialize your personalized content profile and genre recommendations right away.</p>
+
+          <form id="onboardingForm" onsubmit="saveOnboardingPreferences(event)">
+            <div class="bv-field">
+              <label>1. Favourite Genres</label>
+              <div class="bv-starter-chips" id="onboardGenres">
+                <button type="button" class="bv-pill" data-val="Fiction">Fiction</button>
+                <button type="button" class="bv-pill" data-val="Fantasy">Fantasy</button>
+                <button type="button" class="bv-pill" data-val="Mystery">Mystery</button>
+                <button type="button" class="bv-pill" data-val="Romance">Romance</button>
+                <button type="button" class="bv-pill" data-val="Science Fiction">Science Fiction</button>
+                <button type="button" class="bv-pill" data-val="Technology">Technology</button>
+                <button type="button" class="bv-pill" data-val="Self-Development">Self-Development</button>
+                <button type="button" class="bv-pill" data-val="Classics">Classics</button>
+                <button type="button" class="bv-pill" data-val="History">History</button>
+              </div>
+            </div>
+
+            <div class="bv-field" style="margin-top:18px;">
+              <label>2. Favourite Authors (Pick or add comma-separated)</label>
+              <div class="bv-starter-chips" id="onboardAuthorsChips" style="margin-bottom:10px;">
+                <button type="button" class="bv-pill" data-val="J.K. Rowling">J.K. Rowling</button>
+                <button type="button" class="bv-pill" data-val="Suzanne Collins">Suzanne Collins</button>
+                <button type="button" class="bv-pill" data-val="Agatha Christie">Agatha Christie</button>
+                <button type="button" class="bv-pill" data-val="Jane Austen">Jane Austen</button>
+                <button type="button" class="bv-pill" data-val="Harper Lee">Harper Lee</button>
+                <button type="button" class="bv-pill" data-val="Dan Brown">Dan Brown</button>
+                <button type="button" class="bv-pill" data-val="George Orwell">George Orwell</button>
+              </div>
+              <input type="text" id="onboardCustomAuthors" placeholder="Add other favourite authors (comma-separated, e.g., Brandon Sanderson, Walter Isaacson)" />
+            </div>
+
+            <div class="bv-field" style="margin-top:18px;">
+              <label>3. Preferred Categories &amp; Reading Interests</label>
+              <div class="bv-starter-chips" id="onboardInterests">
+                <button type="button" class="bv-pill" data-val="Epic Worldbuilding">Epic Worldbuilding</button>
+                <button type="button" class="bv-pill" data-val="Fast-Paced Thrillers">Fast-Paced Thrillers</button>
+                <button type="button" class="bv-pill" data-val="Character-Driven Stories">Character-Driven Stories</button>
+                <button type="button" class="bv-pill" data-val="Thought-Provoking Nonfiction">Thought-Provoking Nonfiction</button>
+                <button type="button" class="bv-pill" data-val="Young Adult Adventures">Young Adult Adventures</button>
+                <button type="button" class="bv-pill" data-val="Self-Growth &amp; Mindset">Self-Growth &amp; Mindset</button>
+              </div>
+            </div>
+
+            <div class="bv-field" style="margin-top:18px;">
+              <label>4. Starter Favourites (Optional)</label>
+              <div class="bv-starter-deck" id="onboardStarterDeck"></div>
+            </div>
+
+            <div style="display:flex; gap:12px; margin-top:26px; flex-wrap:wrap;">
+              <button type="submit" class="bv-btn-primary lg">Save Preferences &amp; Launch Dashboard →</button>
+              <button type="button" class="bv-btn-ghost lg" onclick="navigate('dashboard')">Skip for Now</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== BOOK EXPLORER VIEW ==================== -->
     <section id="view-explore" class="bv-view">
       <div class="bv-container bv-page-pad">
         <div class="bv-page-header">
           <h1 class="bv-section-title">Explore Books</h1>
-          <p class="bv-section-sub">Search across thousands of titles, authors, and curated genres.</p>
+          <p class="bv-section-sub">Browse, search by title or author, filter by genre, and sort by rating or popularity.</p>
         </div>
 
         <div class="bv-explore-controls">
-          <div class="bv-search-input-box">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input type="text" id="exploreSearchInput" placeholder="Search by title or author..." />
-            <button class="bv-btn-primary sm" onclick="runExploreSearch(1)">Search</button>
+          <div class="bv-explore-top-row">
+            <div class="bv-search-wrap-rel">
+              <div class="bv-search-input-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input type="text" id="exploreSearchInput" placeholder="Search by title, author, or keyword..." autocomplete="off" />
+                <button class="bv-btn-primary sm" onclick="runExploreSearch(1)">Search</button>
+              </div>
+              <div class="bv-search-suggestions" id="exploreSearchSuggestions" style="display:none;"></div>
+            </div>
+
+            <select id="exploreSortSelect" class="bv-sort-select" onchange="runExploreSearch(1)" aria-label="Sort books">
+              <option value="default">Sort: Catalog Order</option>
+              <option value="rating">Sort: Highest Rated</option>
+              <option value="popularity">Sort: Most Popular</option>
+            </select>
           </div>
 
           <div class="bv-category-pills" id="exploreCategoryPills">
@@ -345,12 +387,10 @@
             <button class="bv-pill" data-cat="Fiction" onclick="selectExploreCategory(this)">Fiction</button>
             <button class="bv-pill" data-cat="Mystery" onclick="selectExploreCategory(this)">Mystery</button>
             <button class="bv-pill" data-cat="Romance" onclick="selectExploreCategory(this)">Romance</button>
-            <button class="bv-pill" data-cat="Science Fiction" onclick="selectExploreCategory(this)">Science
-              Fiction</button>
+            <button class="bv-pill" data-cat="Science Fiction" onclick="selectExploreCategory(this)">Science Fiction</button>
             <button class="bv-pill" data-cat="Fantasy" onclick="selectExploreCategory(this)">Fantasy</button>
             <button class="bv-pill" data-cat="Technology" onclick="selectExploreCategory(this)">Technology</button>
-            <button class="bv-pill" data-cat="Self-Development"
-              onclick="selectExploreCategory(this)">Self-Development</button>
+            <button class="bv-pill" data-cat="Self-Development" onclick="selectExploreCategory(this)">Self-Development</button>
           </div>
         </div>
 
@@ -360,39 +400,72 @@
       </div>
     </section>
 
-    <!-- ==================== RECOMMENDATIONS & TASTE PICKER VIEW ==================== -->
+    <!-- ==================== PERSONALIZED RECOMMENDATIONS PAGE ==================== -->
     <section id="view-recommendations" class="bv-view">
       <div class="bv-container bv-page-pad">
         <div class="bv-section-head">
           <div>
-            <h1 class="bv-section-title">Recommended Just for You</h1>
-            <p class="bv-section-sub" id="recPageSubtitle">Real-time personalized picks tailored from your reading
-              activity and similar readers.</p>
+            <h1 class="bv-section-title">Personalized Recommendations</h1>
+            <p class="bv-section-sub">Powered by Collaborative Filtering (40%), Content-Based Learning (40%), and Behaviour Analytics (20%).</p>
           </div>
           <div class="bv-rec-filter-bar">
-            <button class="bv-pill active" data-mode="best" onclick="selectRecPageFilter('best', this)">Best
-              Matches</button>
-            <button class="bv-pill" data-mode="similar" onclick="selectRecPageFilter('similar', this)">Similar
-              Books</button>
-            <button class="bv-pill" data-mode="popular" onclick="selectRecPageFilter('popular', this)">Popular with
-              Similar Readers</button>
+            <button class="bv-pill active" data-mode="hybrid" onclick="selectRecPageFilter('hybrid', this)">Hybrid Recommendations</button>
+            <button class="bv-pill" data-mode="collaborative" onclick="selectRecPageFilter('collaborative', this)">Collaborative Filtering</button>
+            <button class="bv-pill" data-mode="content-based" onclick="selectRecPageFilter('content-based', this)">Content-Based</button>
           </div>
         </div>
 
-        <!-- Friendly 3-Book Taste Calibration Strip -->
-        <div class="bv-taste-calibrator">
-          <div class="bv-calibrator-head">
+        <!-- Primary Filtered Shelf: Recommended For You -->
+        <div class="bv-rec-block">
+          <div class="bv-section-head">
+            <h2 class="bv-sub-heading" id="recPrimaryHeading">Recommended For You (Hybrid)</h2>
+          </div>
+          <div class="bv-books-grid" id="recPagePrimaryGrid"></div>
+        </div>
+
+        <!-- Section 2: Because You Like These Books -->
+        <div class="bv-rec-block">
+          <div class="bv-section-head">
             <div>
-              <h3>Quick Taste Calibration</h3>
-              <p class="bv-section-sub">Pick up to 3 books you already enjoy to instantly refine recommendations below.
-              </p>
+              <h2 class="bv-sub-heading">Because You Like These Books</h2>
+              <p class="bv-section-sub">Content-based matches sharing authors, genres, and keywords with your favourites &amp; high ratings.</p>
             </div>
-            <button class="bv-btn-primary sm" onclick="applyTasteCalibration()">Refresh Recommendations</button>
           </div>
-          <div class="bv-starter-deck" id="starterDeckGrid"></div>
+          <div class="bv-books-grid" id="recPageContentGrid"></div>
         </div>
 
-        <div class="bv-books-grid" id="recPageGrid"></div>
+        <!-- Section 3: Readers Like You Also Enjoyed -->
+        <div class="bv-rec-block">
+          <div class="bv-section-head">
+            <div>
+              <h2 class="bv-sub-heading">Readers Like You Also Enjoyed</h2>
+              <p class="bv-section-sub">Collaborative filtering suggestions from readers with overlapping rating patterns.</p>
+            </div>
+          </div>
+          <div class="bv-books-grid" id="recPageCollabGrid"></div>
+        </div>
+
+        <!-- Section 4: Popular in Your Favourite Genres -->
+        <div class="bv-rec-block">
+          <div class="bv-section-head">
+            <div>
+              <h2 class="bv-sub-heading">Popular in Your Favourite Genres</h2>
+              <p class="bv-section-sub" id="recFavGenreLabel">Top community picks across your saved reading preferences.</p>
+            </div>
+          </div>
+          <div class="bv-books-grid" id="recPageGenreGrid"></div>
+        </div>
+
+        <!-- Section 5: Trending Books -->
+        <div class="bv-rec-block">
+          <div class="bv-section-head">
+            <div>
+              <h2 class="bv-sub-heading">Trending Books</h2>
+              <p class="bv-section-sub">Highest recent reader activity weighted by time decay.</p>
+            </div>
+          </div>
+          <div class="bv-books-grid" id="recPageTrendingGrid"></div>
+        </div>
       </div>
     </section>
 
@@ -401,25 +474,47 @@
       <div class="bv-container bv-page-pad">
         <div class="bv-dash-welcome">
           <div>
-            <span class="bv-eyebrow">YOUR PERSONAL LIBRARY</span>
-            <h1 class="bv-section-title" id="dashWelcomeHeading">Welcome back, Reader!</h1>
-            <p class="bv-section-sub" id="dashWelcomeSub">Your recommendations adapt automatically as you explore,
-              favourite, and rate books.</p>
+            <span class="bv-eyebrow">YOUR PERSONAL READING WORKSPACE</span>
+            <h1 class="bv-section-title" id="dashWelcomeHeading">Welcome back!</h1>
+            <p class="bv-section-sub" id="dashWelcomeSub">Every search, rating, and favourite adapts your live hybrid recommendations.</p>
           </div>
-          <div class="bv-dash-genres" id="dashPreferredGenres"></div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="bv-btn-secondary sm" onclick="navigate('onboarding')">Update Preferences</button>
+            <button class="bv-btn-ghost sm" onclick="openProfileSettingsModal()">Profile &amp; Password</button>
+          </div>
+        </div>
+
+        <!-- Real Summary KPIs -->
+        <div class="bv-dash-stats-grid">
+          <div class="bv-about-stat"><strong id="dashExploredCount">0</strong><span>Books Explored</span></div>
+          <div class="bv-about-stat"><strong id="dashFavCount">0</strong><span>Favourite Books</span></div>
+          <div class="bv-about-stat"><strong id="dashRatedCount">0</strong><span>Ratings Submitted</span></div>
+          <div class="bv-about-stat"><strong id="dashInteractionsCount">0</strong><span>Total Interactions</span></div>
         </div>
 
         <div class="bv-dash-section">
           <div class="bv-section-head">
             <h2>Recommended Books</h2>
-            <button class="bv-link-arrow" onclick="navigate('recommendations')">See all matches →</button>
+            <button class="bv-link-arrow" onclick="navigate('recommendations')">Explore all recommendation modes →</button>
           </div>
           <div class="bv-books-grid" id="dashRecommendedGrid"></div>
         </div>
 
+        <!-- Dynamic Behaviour Analytics Charts -->
+        <div class="bv-dash-two-col" style="margin-bottom:28px;">
+          <div class="bv-dash-panel">
+            <h3>📊 Most Viewed Genres</h3>
+            <div id="chartGenresBox" class="bv-chart-container"></div>
+          </div>
+          <div class="bv-dash-panel">
+            <h3>📈 Rating &amp; Activity Breakdown</h3>
+            <div id="chartActivityBox" class="bv-chart-container"></div>
+          </div>
+        </div>
+
         <div class="bv-dash-two-col">
           <div class="bv-dash-panel">
-            <h3>❤️ Favourite Books</h3>
+            <h3>❤️ Favourite Books (Wishlist)</h3>
             <div class="bv-mini-list" id="dashFavouritesList"></div>
           </div>
           <div class="bv-dash-panel">
@@ -430,11 +525,12 @@
 
         <div class="bv-dash-two-col" style="margin-top:24px;">
           <div class="bv-dash-panel">
-            <h3>⭐ Reading Activity</h3>
+            <h3>⭐ Recent Activity &amp; Ratings</h3>
             <div class="bv-activity-list" id="dashActivityList"></div>
           </div>
           <div class="bv-dash-panel">
-            <h3>🔍 Search History</h3>
+            <h3>🔍 Search History &amp; Favourite Genres</h3>
+            <div class="bv-dash-genres" id="dashPreferredGenres" style="margin-bottom:14px;"></div>
             <div class="bv-search-history-list" id="dashSearchHistory"></div>
           </div>
         </div>
@@ -449,6 +545,64 @@
       </div>
     </section>
 
+    <!-- ==================== PROTECTED ADMIN PANEL ==================== -->
+    <section id="view-admin" class="bv-view">
+      <div class="bv-container bv-page-pad">
+        <div class="bv-page-header">
+          <span class="bv-eyebrow">ADMINISTRATOR CONTROL PANEL</span>
+          <h1 class="bv-section-title">BookVerse Catalog &amp; System Monitor</h1>
+          <p class="bv-section-sub">Restricted to authorized administrator accounts.</p>
+        </div>
+
+        <div class="bv-dash-stats-grid" id="adminStatsGrid">
+          <div class="bv-about-stat"><strong id="admUsers">--</strong><span>Registered Users</span></div>
+          <div class="bv-about-stat"><strong id="admBooks">--</strong><span>Total Books</span></div>
+          <div class="bv-about-stat"><strong id="admRatings">--</strong><span>Total Ratings</span></div>
+          <div class="bv-about-stat"><strong id="admReviews">--</strong><span>Reader Reviews</span></div>
+        </div>
+
+        <div class="bv-dash-two-col" style="margin-bottom:28px;">
+          <div class="bv-dash-panel">
+            <h3 id="adminBookFormTitle">➕ Add New Book</h3>
+            <form id="adminBookForm" onsubmit="submitAdminBook(event)">
+              <input type="hidden" id="admEditBookId" value="" />
+              <div class="bv-field"><label>Title</label><input type="text" id="admTitle" required /></div>
+              <div class="bv-field"><label>Authors</label><input type="text" id="admAuthors" required /></div>
+              <div class="bv-field-row">
+                <div class="bv-field"><label>Genres / Keywords</label><input type="text" id="admGenres" required placeholder="fiction, mystery" /></div>
+                <div class="bv-field"><label>Publication Year</label><input type="number" id="admYear" placeholder="2024" /></div>
+              </div>
+              <div class="bv-field"><label>Cover Image URL (Optional)</label><input type="text" id="admImageUrl" placeholder="https://..." /></div>
+              <div class="bv-field"><label>Description</label><textarea id="admDescription" style="width:100%; min-height:70px; border:1px solid var(--border); border-radius:10px; padding:10px; background:var(--bg-page); color:var(--text-main);"></textarea></div>
+              <div style="display:flex; gap:10px;">
+                <button type="submit" class="bv-btn-primary sm" id="admSubmitBtn">Save Book</button>
+                <button type="button" class="bv-btn-ghost sm" onclick="resetAdminForm()">Reset</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="bv-dash-panel">
+            <h3>📝 Recent Ratings, Reviews &amp; Activity</h3>
+            <div class="bv-activity-list" id="adminMonitorList"></div>
+          </div>
+        </div>
+
+        <div class="bv-dash-panel">
+          <h3>📚 Manage Catalog Books</h3>
+          <div class="bv-search-input-box" style="margin-bottom:14px; max-width:460px;">
+            <input type="text" id="adminBookFilterInput" placeholder="Search catalog to edit or delete..." />
+            <button class="bv-btn-primary sm" onclick="loadAdminCatalogTable()">Filter</button>
+          </div>
+          <div class="bv-table-scroll">
+            <table class="bv-metrics-table" id="adminBooksTable">
+              <thead><tr><th>ID</th><th>Title</th><th>Author</th><th>Rating</th><th>Actions</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== TECHNICAL MODEL INSIGHTS (DISCREET SECTION) ==================== -->
     <section id="view-insights" class="bv-view">
       <div class="bv-container bv-page-pad">
@@ -456,49 +610,34 @@
         <div class="bv-page-header">
           <span class="bv-eyebrow">TECHNICAL MODEL INSIGHTS</span>
           <h1 class="bv-section-title">Hybrid Recommender Engine &amp; Evaluation</h1>
-          <p class="bv-section-sub">Inspect the underlying SVD Collaborative Filtering, TF-IDF Content Profiling,
-            Behavioural Time Decay, and empirical test metrics.</p>
+          <p class="bv-section-sub">Configure α (Collaborative), β (Content-Based), and γ (Behaviour) weights or inspect test-split metrics.</p>
         </div>
 
         <div class="bv-insights-grid">
           <div class="bv-dash-panel">
             <h3>🎛️ Hybrid Signal Weight Controls</h3>
-            <p class="bv-section-sub" style="margin-bottom:14px;">Adjust α (CF), β (CBF), and γ (BEH) to observe
-              real-time score fusion in Recommendations.</p>
+            <p class="bv-section-sub" style="margin-bottom:14px;">Default hybrid configuration: 40% CF · 40% CBF · 20% Behaviour Analytics.</p>
             <div class="bv-slider-row">
-              <label>Collaborative Filtering (α): <strong id="insAlphaVal">0.70</strong></label>
-              <input type="range" id="insAlpha" min="0" max="1" step="0.05" value="0.70"
-                oninput="syncInsightWeights()" />
+              <label>Collaborative Filtering (α): <strong id="insAlphaVal">0.40</strong></label>
+              <input type="range" id="insAlpha" min="0" max="1" step="0.05" value="0.40" oninput="syncInsightWeights()" />
             </div>
             <div class="bv-slider-row">
-              <label>Content-Based Learning (β): <strong id="insBetaVal">0.20</strong></label>
-              <input type="range" id="insBeta" min="0" max="1" step="0.05" value="0.20"
-                oninput="syncInsightWeights()" />
+              <label>Content-Based Learning (β): <strong id="insBetaVal">0.40</strong></label>
+              <input type="range" id="insBeta" min="0" max="1" step="0.05" value="0.40" oninput="syncInsightWeights()" />
             </div>
             <div class="bv-slider-row">
-              <label>Behaviour Analytics (γ): <strong id="insGammaVal">0.10</strong></label>
-              <input type="range" id="insGamma" min="0" max="1" step="0.05" value="0.10"
-                oninput="syncInsightWeights()" />
+              <label>Behaviour Analytics (γ): <strong id="insGammaVal">0.20</strong></label>
+              <input type="range" id="insGamma" min="0" max="1" step="0.05" value="0.20" oninput="syncInsightWeights()" />
             </div>
             <div class="bv-insights-meta" id="insEngineStatus"></div>
           </div>
 
           <div class="bv-dash-panel">
             <h3>🏆 Held-Out Test Split Benchmarks</h3>
-            <p class="bv-section-sub" style="margin-bottom:12px;">Real metrics loaded from
-              <code>reports/results.csv</code> (Zero synthetic numbers).</p>
+            <p class="bv-section-sub" style="margin-bottom:12px;">Real metrics loaded from <code>reports/results.csv</code>.</p>
             <div class="bv-table-scroll">
               <table class="bv-metrics-table" id="insightsMetricsTable">
-                <thead>
-                  <tr>
-                    <th>Model</th>
-                    <th>P@10</th>
-                    <th>R@10</th>
-                    <th>NDCG@10</th>
-                    <th>MAP@10</th>
-                    <th>NDCG@20</th>
-                  </tr>
-                </thead>
+                <thead><tr><th>Model</th><th>P@10</th><th>R@10</th><th>NDCG@10</th><th>MAP@10</th><th>NDCG@20</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -506,22 +645,10 @@
         </div>
 
         <div class="bv-figures-grid">
-          <figure class="bv-figure-card">
-            <img src="reports/figures/ranking_metrics_comparison.png" alt="Ranking Metrics Comparison" />
-            <figcaption>Figure 1: Test Set Ranking Benchmark (K = 10)</figcaption>
-          </figure>
-          <figure class="bv-figure-card">
-            <img src="reports/figures/k_sensitivity_ndcg.png" alt="NDCG Sensitivity" />
-            <figcaption>Figure 2: NDCG Sensitivity Across K ∈ {5, 10, 20}</figcaption>
-          </figure>
-          <figure class="bv-figure-card">
-            <img src="reports/figures/ablation_study.png" alt="Ablation Study" />
-            <figcaption>Figure 3: Component Ablation Study</figcaption>
-          </figure>
-          <figure class="bv-figure-card">
-            <img src="reports/figures/cold_start_comparison.png" alt="Cold Start Comparison" />
-            <figcaption>Figure 4: Cold-Start Users (&lt;5 Ratings) Benchmark</figcaption>
-          </figure>
+          <figure class="bv-figure-card"><img src="reports/figures/ranking_metrics_comparison.png" alt="Ranking Metrics Comparison" /><figcaption>Figure 1: Test Set Ranking Benchmark (K = 10)</figcaption></figure>
+          <figure class="bv-figure-card"><img src="reports/figures/k_sensitivity_ndcg.png" alt="NDCG Sensitivity" /><figcaption>Figure 2: NDCG Sensitivity Across K ∈ {5, 10, 20}</figcaption></figure>
+          <figure class="bv-figure-card"><img src="reports/figures/ablation_study.png" alt="Ablation Study" /><figcaption>Figure 3: Component Ablation Study</figcaption></figure>
+          <figure class="bv-figure-card"><img src="reports/figures/cold_start_comparison.png" alt="Cold Start Comparison" /><figcaption>Figure 4: Cold-Start Users (&lt;5 Ratings) Benchmark</figcaption></figure>
         </div>
       </div>
     </section>
@@ -550,7 +677,7 @@
       <div class="bv-modal-head">
         <div>
           <h3 id="authModalHeading">Welcome to BookVerse</h3>
-          <p class="bv-section-sub">Sign in or create your personal reading library.</p>
+          <p class="bv-section-sub">Sign in or create your personal reading account.</p>
         </div>
         <button class="bv-icon-btn" onclick="closeAuthModal()" aria-label="Close modal">✕</button>
       </div>
@@ -564,71 +691,70 @@
       <!-- Login Form -->
       <form id="loginForm" onsubmit="submitLogin(event)">
         <div class="bv-field">
-          <label for="loginIdentifier">Username or Email</label>
+          <label for="loginIdentifier">Email or Username</label>
           <input type="text" id="loginIdentifier" required placeholder="e.g., reader@example.com" />
         </div>
         <div class="bv-field">
           <label for="loginPassword">Password</label>
           <input type="password" id="loginPassword" required placeholder="Enter your password" />
         </div>
+        <div id="loginErrorMsg" class="bv-form-error" style="display:none;"></div>
         <button type="submit" class="bv-btn-primary full">Login to BookVerse</button>
       </form>
 
       <!-- Register Form -->
       <form id="registerForm" style="display:none;" onsubmit="submitRegister(event)">
-        <div class="bv-field-row">
-          <div class="bv-field">
-            <label for="regDisplayName">Full Name</label>
-            <input type="text" id="regDisplayName" required placeholder="e.g., Ananya Sharma" />
-          </div>
-          <div class="bv-field">
-            <label for="regUsername">Username</label>
-            <input type="text" id="regUsername" required placeholder="e.g., ananya_reads" />
-          </div>
-        </div>
-        <div class="bv-field-row">
-          <div class="bv-field">
-            <label for="regEmail">Email</label>
-            <input type="email" id="regEmail" required placeholder="you@example.com" />
-          </div>
-          <div class="bv-field">
-            <label for="regPassword">Password</label>
-            <input type="password" id="regPassword" required minlength="4" placeholder="Minimum 4 characters" />
-          </div>
+        <div class="bv-field">
+          <label for="regDisplayName">Full Name</label>
+          <input type="text" id="regDisplayName" required minlength="2" placeholder="e.g., Ananya Sharma" />
         </div>
         <div class="bv-field">
-          <label>Select a few starter favourites (optional):</label>
-          <div class="bv-starter-chips" id="modalStarterChips">
-            <button type="button" class="bv-pill active" data-bid="1">The Hunger Games</button>
-            <button type="button" class="bv-pill active" data-bid="2">Harry Potter</button>
-            <button type="button" class="bv-pill" data-bid="4">To Kill a Mockingbird</button>
-            <button type="button" class="bv-pill" data-bid="10">Pride &amp; Prejudice</button>
-            <button type="button" class="bv-pill" data-bid="7">The Hobbit</button>
-            <button type="button" class="bv-pill" data-bid="26">The Da Vinci Code</button>
-          </div>
+          <label for="regEmail">Email</label>
+          <input type="email" id="regEmail" required placeholder="you@example.com" />
         </div>
-        <button type="submit" class="bv-btn-primary full">Create Account &amp; Start Reading</button>
+        <div class="bv-field">
+          <label for="regPassword">Password (minimum 6 characters)</label>
+          <input type="password" id="regPassword" required minlength="6" placeholder="Create a secure password" />
+        </div>
+        <div id="regErrorMsg" class="bv-form-error" style="display:none;"></div>
+        <button type="submit" class="bv-btn-primary full">Continue to Onboarding →</button>
       </form>
 
       <!-- Demo Reader Selector -->
       <div id="demoForm" style="display:none;">
-        <p class="bv-section-sub" style="margin-bottom:14px;">Explore how BookVerse personalizes shelves for existing
-          community readers:</p>
+        <p class="bv-section-sub" style="margin-bottom:14px;">Explore precomputed historical dataset profiles:</p>
         <div class="bv-demo-grid">
-          <button type="button" class="bv-demo-card" onclick="loginAsSampleReader(1)">
-            <strong>Reader #1</strong><span>Fiction &amp; Drama</span>
-          </button>
-          <button type="button" class="bv-demo-card" onclick="loginAsSampleReader(9)">
-            <strong>Reader #9</strong><span>Fantasy &amp; Classics</span>
-          </button>
-          <button type="button" class="bv-demo-card" onclick="loginAsSampleReader(35)">
-            <strong>Reader #35</strong><span>Mystery &amp; Thrillers</span>
-          </button>
-          <button type="button" class="bv-demo-card" onclick="loginAsSampleReader(42)">
-            <strong>Reader #42</strong><span>Sci-Fi &amp; Adventure</span>
-          </button>
+          <button type="button" class="bv-demo-card" onclick="loginAsSampleReader(1)"><strong>Reader #1</strong><span>Fiction &amp; Drama</span></button>
+          <button type="button" class="bv-demo-card" onclick="loginAsSampleReader(9)"><strong>Reader #9</strong><span>Fantasy &amp; Classics</span></button>
+          <button type="button" class="bv-demo-card" onclick="loginAsSampleReader(35)"><strong>Reader #35</strong><span>Mystery &amp; Thrillers</span></button>
+          <button type="button" class="bv-demo-card" onclick="loginAsSampleReader(42)"><strong>Reader #42</strong><span>Sci-Fi &amp; Adventure</span></button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== PROFILE & PASSWORD SETTINGS MODAL ==================== -->
+  <div class="bv-modal-backdrop" id="profileModal" onclick="if(event.target===this) closeProfileSettingsModal()">
+    <div class="bv-modal-card">
+      <div class="bv-modal-head">
+        <div>
+          <h3>Account &amp; Security Settings</h3>
+          <p class="bv-section-sub">Update your reader name, email, or change password.</p>
+        </div>
+        <button class="bv-icon-btn" onclick="closeProfileSettingsModal()" aria-label="Close modal">✕</button>
+      </div>
+      <form onsubmit="submitProfileUpdate(event)" style="margin-bottom:22px;">
+        <div class="bv-field"><label>Full Name</label><input type="text" id="profNameInput" required /></div>
+        <div class="bv-field"><label>Email</label><input type="email" id="profEmailInput" required /></div>
+        <button type="submit" class="bv-btn-primary sm">Save Profile Changes</button>
+      </form>
+      <hr style="border:none; border-top:1px solid var(--border); margin:16px 0;" />
+      <form onsubmit="submitPasswordChange(event)">
+        <h4 style="margin-bottom:10px;">Change Password</h4>
+        <div class="bv-field"><label>Current Password</label><input type="password" id="curPwdInput" required /></div>
+        <div class="bv-field"><label>New Password (min 6 chars)</label><input type="password" id="newPwdInput" required minlength="6" /></div>
+        <button type="submit" class="bv-btn-secondary sm">Update Password</button>
+      </form>
     </div>
   </div>
 
@@ -637,5 +763,4 @@
 
   <script src="app.js"></script>
 </body>
-
 </html>

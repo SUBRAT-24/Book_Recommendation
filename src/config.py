@@ -74,17 +74,20 @@ CBF_MAX_DF = 0.8
 
 # Behaviour Analytics Parameters
 EVENT_WEIGHTS = {
-    "view": 1.0,
-    "click": 2.0,
+    "view": 0.8,
+    "click": 1.5,
+    "search": 1.5,
     "wishlist": 4.0,
+    "rating": 2.5,
+    "review": 4.5,
     "high_rating": 5.0
 }
 BEHAVIOUR_TIME_DECAY_HALF_LIFE_DAYS = 30.0
 BEHAVIOUR_TRENDING_WINDOW_DAYS = 14
 
-# Hybrid Recommender Default Weights
-DEFAULT_ALPHA_CF = 0.45
-DEFAULT_BETA_CBF = 0.35
+# Hybrid Recommender Default Weights (40% CF / 40% CBF / 20% Behaviour)
+DEFAULT_ALPHA_CF = 0.40
+DEFAULT_BETA_CBF = 0.40
 DEFAULT_GAMMA_BEH = 0.20
 
 # Evaluation Parameters

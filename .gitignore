@@ -21,6 +21,11 @@ data/processed/*.sqlite
 models/*.joblib
 models/*.pkl
 
+# Secrets & Environment
+.env
+.env.*
+data/processed/.jwt_secret
+
 # IDE & OS Files
 .vscode/
 .idea/

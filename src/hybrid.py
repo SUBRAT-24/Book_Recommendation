@@ -167,9 +167,10 @@ class HybridRecommender:
         # 3. Behaviour Analytics signal
         raw_beh = self.beh_engine.score_candidates(user_id, cand_list)
 
-        # 4. Popularity Baseline component for pure cold start
-        if not is_known_cf_user and (not onboarding_books or len(onboarding_books) == 0):
-            # No CF, no onboarding: Popularity baseline supplements behaviour trending
+        # 4. Popularity Baseline component ONLY for pure cold start (no CF, no CBF profile, no onboarding)
+        has_cbf_signal = is_known_cbf_user or (onboarding_books is not None and len(onboarding_books) > 0)
+        if not is_known_cf_user and not has_cbf_signal:
+            # Pure cold-start: Popularity baseline supplements behaviour trending
             raw_pop = self.popularity_model.score_candidates(cand_list)
             norm_pop = min_max_scale(raw_pop)
         else:
@@ -188,7 +189,7 @@ class HybridRecommender:
             w_cf, w_cbf, w_beh = 0.0, 0.5, 0.5
 
         # Final Hybrid Score
-        if not is_known_cf_user and (not onboarding_books or len(onboarding_books) == 0):
+        if not is_known_cf_user and not has_cbf_signal:
             # Pure cold-start: 50% behaviour trending + 50% Bayesian popularity
             final_scores = 0.50 * norm_beh + 0.50 * norm_pop
         else:

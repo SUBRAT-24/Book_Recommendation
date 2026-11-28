@@ -41,9 +41,13 @@
     </nav>
 
     <div class="nav-status">
-      <div class="api-badge" id="apiHealthBadge" title="FastAPI Live Connection">
+      <button class="auth-pill" id="authNavBtn" onclick="openAuthModal()">
+        <span class="auth-avatar">👤</span>
+        <span id="authNavText">Sign In / Join</span>
+      </button>
+      <div class="api-badge" id="apiHealthBadge" title="Engine Mode & Live Status">
         <span class="pulse-dot"></span>
-        <span id="apiHealthText">Connecting API...</span>
+        <span id="apiHealthText">Connecting...</span>
       </div>
     </div>
   </header>
@@ -83,12 +87,15 @@
           </div>
 
           <div class="hero-actions">
-            <button class="btn-primary-glow" onclick="switchView('mixer')">
-              <span>Launch Signal Mixer</span>
+            <button class="btn-primary-glow" onclick="openAuthModal()">
+              <span>👤 Create Account / Sign In</span>
               <span class="btn-arrow">→</span>
             </button>
+            <button class="btn-glass" onclick="switchView('mixer')">
+              <span>🎛️ Launch Signal Mixer</span>
+            </button>
             <button class="btn-glass" onclick="switchView('coldstart')">
-              <span>🧬 Try 3-Book Taste Studio</span>
+              <span>🧬 3-Book Taste Studio</span>
             </button>
           </div>
         </div>
@@ -120,6 +127,33 @@
               <div class="kpi-label">Test NDCG@10 (+1,282% Gain)</div>
               <div class="kpi-bar"><div class="kpi-fill gradient" style="width: 96%"></div></div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Product How-To Flow -->
+      <div class="howto-strip glass-panel">
+        <div class="howto-step" onclick="openAuthModal()">
+          <span class="step-num">01</span>
+          <div>
+            <strong>Sign In or Create Account</strong>
+            <p>Register your own reader profile or pick a Goodbooks reader ID.</p>
+          </div>
+        </div>
+        <div class="howto-arrow">→</div>
+        <div class="howto-step" onclick="switchView('explorer')">
+          <span class="step-num">02</span>
+          <div>
+            <strong>Rate (1–5★) &amp; Like Any Book</strong>
+            <p>Your interactions immediately rebuild your TF-IDF taste centroid &amp; decay score.</p>
+          </div>
+        </div>
+        <div class="howto-arrow">→</div>
+        <div class="howto-step" onclick="switchView('mixer')">
+          <span class="step-num">03</span>
+          <div>
+            <strong>Inspect Live ML Rankings</strong>
+            <p>Slide α·CF, β·CBF, and γ·BEH weights and watch the algorithm re-rank in real time.</p>
           </div>
         </div>
       </div>
@@ -257,6 +291,31 @@
             </div>
             <div class="loading-spinner" id="mixerSpinner"></div>
           </div>
+
+          <!-- Live ML Pipeline Execution Trace -->
+          <div class="ml-trace-bar glass-panel" id="mlTraceBar">
+            <div class="trace-item">
+              <span class="trace-label">🤖 CF ENGINE</span>
+              <code id="traceCf">Truncated SVD (50 latent factors)</code>
+            </div>
+            <div class="trace-item">
+              <span class="trace-label">📖 CBF ENGINE</span>
+              <code id="traceCbf">TF-IDF Cosine Centroid</code>
+            </div>
+            <div class="trace-item">
+              <span class="trace-label">⚡ BEHAVIOUR</span>
+              <code id="traceBeh">Exp Decay (t½=30d)</code>
+            </div>
+            <div class="trace-item">
+              <span class="trace-label">⏱️ LATENCY</span>
+              <code id="traceLatency">-- ms</code>
+            </div>
+            <div class="trace-dna">
+              <span class="trace-label">🧬 YOUR LIVE TASTE DNA TOKENS:</span>
+              <div id="traceTokens" class="trace-tokens"></div>
+            </div>
+          </div>
+
           <div id="mixerRecsGrid" class="books-grid"></div>
         </div>
       </div>
@@ -441,6 +500,90 @@
         <button class="drawer-close static" onclick="toggleHistoryModal()">✕</button>
       </div>
       <div id="historyModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ==================== PRODUCT AUTHENTICATION MODAL ==================== -->
+  <div id="authModal" class="modal-backdrop" onclick="if(event.target===this) closeAuthModal()">
+    <div class="modal-glass auth-modal">
+      <div class="modal-header">
+        <h3 id="authModalTitle">👤 BookMind Reader Account</h3>
+        <button class="drawer-close static" onclick="closeAuthModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="activeSessionBanner" class="active-session-box" style="display:none;"></div>
+
+        <div class="auth-tabs">
+          <button class="chip-btn active" id="tabRegisterBtn" onclick="switchAuthTab('register')">✨ Create Account</button>
+          <button class="chip-btn" id="tabLoginBtn" onclick="switchAuthTab('login')">🔑 Sign In</button>
+          <button class="chip-btn" id="tabDemoBtn" onclick="switchAuthTab('demo')">📚 Goodbooks Reader ID</button>
+        </div>
+
+        <!-- Register Form -->
+        <form id="registerForm" class="auth-form" onsubmit="handleRegister(event)">
+          <div class="auth-grid-2">
+            <div class="form-row">
+              <label>Your Name</label>
+              <input type="text" id="regName" required placeholder="e.g., Subrat Kumar" class="glass-input" />
+            </div>
+            <div class="form-row">
+              <label>Username</label>
+              <input type="text" id="regUsername" required placeholder="e.g., subrat24" class="glass-input" />
+            </div>
+          </div>
+          <div class="auth-grid-2">
+            <div class="form-row">
+              <label>Email</label>
+              <input type="email" id="regEmail" required placeholder="you@example.com" class="glass-input" />
+            </div>
+            <div class="form-row">
+              <label>Password</label>
+              <input type="password" id="regPassword" required minlength="4" placeholder="••••••" class="glass-input" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label>Pick Starter Interests (Seeds Your Live TF-IDF &amp; KNN Profile)</label>
+            <div class="starter-books-chips" id="regStarterChips">
+              <button type="button" class="chip-btn active" data-bid="1">🏹 The Hunger Games</button>
+              <button type="button" class="chip-btn active" data-bid="2">⚡ Harry Potter</button>
+              <button type="button" class="chip-btn" data-bid="4">📖 To Kill a Mockingbird</button>
+              <button type="button" class="chip-btn" data-bid="10">🎩 Pride &amp; Prejudice</button>
+              <button type="button" class="chip-btn" data-bid="7">🐉 The Hobbit</button>
+              <button type="button" class="chip-btn" data-bid="26">🔐 The Da Vinci Code</button>
+            </div>
+          </div>
+          <button type="submit" class="btn-primary-glow full" style="margin-top:16px;">Create Account &amp; Generate My ML Feed</button>
+        </form>
+
+        <!-- Sign In Form -->
+        <form id="loginForm" class="auth-form" style="display:none;" onsubmit="handleLogin(event)">
+          <div class="form-row">
+            <label>Username or Email</label>
+            <input type="text" id="loginIdentifier" required placeholder="subrat24 or you@example.com" class="glass-input" />
+          </div>
+          <div class="form-row">
+            <label>Password</label>
+            <input type="password" id="loginPassword" required placeholder="••••••" class="glass-input" />
+          </div>
+          <button type="submit" class="btn-primary-glow full" style="margin-top:16px;">Sign In to My Account</button>
+        </form>
+
+        <!-- Demo Goodbooks Reader Login -->
+        <div id="demoForm" class="auth-form" style="display:none;">
+          <p class="section-sub" style="margin-bottom:12px;">Switch directly into any historical Goodbooks-10k reader profile to inspect SVD collaborative factorization:</p>
+          <div class="form-row" style="display:flex; gap:10px;">
+            <input type="number" id="demoReaderIdInput" min="1" max="53424" value="1" class="glass-input" placeholder="Reader ID (1 - 53424)" />
+            <button type="button" class="btn-primary-glow sm" onclick="handleDemoLogin()">Load Reader</button>
+          </div>
+          <div class="preset-chips" style="margin-top:14px;">
+            <button type="button" class="chip-btn" onclick="quickDemoLogin(1)">Reader #1</button>
+            <button type="button" class="chip-btn" onclick="quickDemoLogin(9)">Reader #9</button>
+            <button type="button" class="chip-btn" onclick="quickDemoLogin(35)">Reader #35</button>
+            <button type="button" class="chip-btn" onclick="quickDemoLogin(42)">Reader #42</button>
+            <button type="button" class="chip-btn" onclick="quickDemoLogin(100)">Reader #100</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 

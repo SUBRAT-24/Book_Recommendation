@@ -3,7 +3,9 @@ Database Access Layer for Hybrid Book Recommendation System.
 Manages SQLite database for users, books, ratings, and clickstream/wishlist events.
 Optimized for high-throughput batch inserts and indexed retrieval.
 """
+import hashlib
 import os
+import secrets
 import sqlite3
 import sys
 from datetime import datetime
@@ -81,6 +83,16 @@ def init_db(
             timestamp TEXT,
             days_ago REAL,
             is_simulated INTEGER DEFAULT 1
+        );
+
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            display_name TEXT NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            salt TEXT NOT NULL,
+            created_at TEXT NOT NULL
         );
     """)
     conn.commit()
@@ -216,6 +228,125 @@ def get_books_metadata(book_ids: List[int], db_path: Union[str, Path] = DB_PATH)
         df["book_id"] = df["book_id"].astype(int)
         df = df.set_index("book_id").reindex(book_ids).dropna(how="all").reset_index()
     return df
+
+
+def ensure_users_table(db_path: Union[str, Path] = DB_PATH) -> None:
+    """Create the product users table if missing and seed autoincrement offset at 100001."""
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            display_name TEXT NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            salt TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+    """)
+    # Ensure registered product accounts never collide with Goodbooks dataset IDs (1..53424)
+    cur.execute("SELECT MAX(user_id) FROM users")
+    max_uid = cur.fetchone()[0]
+    if max_uid is None:
+        cur.execute("INSERT OR IGNORE INTO sqlite_sequence (name, seq) VALUES ('users', 100000)")
+        cur.execute("UPDATE sqlite_sequence SET seq = MAX(seq, 100000) WHERE name = 'users'")
+    conn.commit()
+    conn.close()
+
+
+def _hash_password(password: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+
+
+def create_user_account(
+    username: str,
+    display_name: str,
+    email: str,
+    password: str,
+    db_path: Union[str, Path] = DB_PATH
+) -> Dict[str, Union[int, str]]:
+    """Register a new product user in SQLite and return profile metadata."""
+    ensure_users_table(db_path)
+    salt = secrets.token_hex(16)
+    pwd_hash = _hash_password(password, salt)
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """
+            INSERT INTO users (username, display_name, email, password_hash, salt, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (username.strip().lower(), display_name.strip(), email.strip().lower(), pwd_hash, salt, ts)
+        )
+        uid = int(cur.lastrowid)
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "user_id": uid,
+        "username": username.strip().lower(),
+        "display_name": display_name.strip(),
+        "email": email.strip().lower(),
+        "created_at": ts
+    }
+
+
+def authenticate_user(identifier: str, password: str, db_path: Union[str, Path] = DB_PATH) -> Optional[Dict]:
+    """Authenticate user by username or email and verify PBKDF2 password hash."""
+    ensure_users_table(db_path)
+    ident = identifier.strip().lower()
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT user_id, username, display_name, email, password_hash, salt, created_at FROM users WHERE username = ? OR email = ?",
+        (ident, ident)
+    )
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return None
+    if not secrets.compare_digest(_hash_password(password, row["salt"]), row["password_hash"]):
+        return None
+    return {
+        "user_id": int(row["user_id"]),
+        "username": row["username"],
+        "display_name": row["display_name"],
+        "email": row["email"],
+        "created_at": row["created_at"]
+    }
+
+
+def upsert_user_rating(user_id: int, book_id: int, rating: float, db_path: Union[str, Path] = DB_PATH) -> None:
+    """Insert or update a user's star rating (1.0 - 5.0) in SQLite."""
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO ratings (user_id, book_id, rating)
+        VALUES (?, ?, ?)
+        ON CONFLICT(user_id, book_id) DO UPDATE SET rating = excluded.rating
+        """,
+        (int(user_id), int(book_id), float(rating))
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_user_high_rated_books(user_id: int, min_rating: float = 4.0, db_path: Union[str, Path] = DB_PATH) -> Tuple[List[int], List[float]]:
+    """Return book_ids and ratings >= min_rating for rebuilding a user's live CBF taste centroid."""
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT book_id, rating FROM ratings WHERE user_id = ? AND rating >= ?",
+        (int(user_id), float(min_rating))
+    )
+    rows = cur.fetchall()
+    conn.close()
+    return [int(r[0]) for r in rows], [float(r[1]) for r in rows]
+
 
 if __name__ == "__main__":
     init_db()

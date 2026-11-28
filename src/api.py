@@ -7,7 +7,9 @@ and serves the animated interactive Web Frontend at `/`.
 """
 import math
 import os
+import sqlite3
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Dict, List, Optional, Any
@@ -41,7 +43,16 @@ from src.cbf import ContentBasedRecommender
 from src.behaviour import BehaviourAnalyticsEngine
 from src.popularity import PopularityBaseline
 from src.hybrid import HybridRecommender
-from src.db import get_connection, get_user_events, get_user_rated_books
+from src.db import (
+    get_connection,
+    get_user_events,
+    get_user_rated_books,
+    ensure_users_table,
+    create_user_account,
+    authenticate_user,
+    upsert_user_rating,
+    get_user_high_rated_books,
+)
 
 FRONTEND_DIR = Path(ROOT_PATH) / "frontend"
 
@@ -162,6 +173,26 @@ class ColdStartRequest(BaseModel):
     k: int = Field(10, ge=1, le=50, description="Number of recommendations")
     beta: float = Field(0.65, ge=0.0, le=1.0, description="Content weight")
     gamma: float = Field(0.35, ge=0.0, le=1.0, description="Behaviour trending weight")
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=40)
+    display_name: str = Field(..., min_length=1, max_length=60)
+    email: str = Field(..., min_length=3, max_length=120)
+    password: str = Field(..., min_length=4, max_length=128)
+    onboarding_books: List[int] = Field(default_factory=list, description="Starter liked books")
+
+
+class LoginRequest(BaseModel):
+    identifier: Optional[str] = Field(None, description="Username or email")
+    password: Optional[str] = Field(None, description="Account password")
+    reader_id: Optional[int] = Field(None, description="Optional Goodbooks dataset reader ID")
+
+
+class RatingRequest(BaseModel):
+    user_id: int = Field(..., description="User identifier")
+    book_id: int = Field(..., description="Book ID")
+    rating: float = Field(..., ge=1.0, le=5.0, description="Rating from 1.0 to 5.0")
 
 
 # -------------------------------------------------------------
@@ -360,6 +391,120 @@ def _enrich_recommendations(recs_df: pd.DataFrame, meta_lookup: Dict[int, Dict[s
     return sanitize_records(recs_df)
 
 
+def _sync_user_cbf_profile(user_id: int, engine: Dict[str, Any]) -> None:
+    """Rebuild live TF-IDF user profile centroid in memory from SQLite ratings >= 4.0."""
+    cbf_model = engine["cbf_model"]
+    high_bids, high_ratings = get_user_high_rated_books(user_id, min_rating=4.0, db_path=DB_PATH)
+    if high_bids:
+        cbf_model.user_profiles[int(user_id)] = cbf_model.build_profile_from_books(high_bids, high_ratings)
+
+
+def _top_cbf_terms_for_user(user_id: int, engine: Dict[str, Any], top_n: int = 6) -> List[str]:
+    """Extract highest-weighted semantic TF-IDF tokens driving user's taste centroid."""
+    cbf_model = engine["cbf_model"]
+    vec = cbf_model.user_profiles.get(int(user_id))
+    if vec is None or cbf_model.vectorizer is None:
+        return []
+    feature_names = cbf_model.vectorizer.get_feature_names_out()
+    top_idx = np.argsort(-vec)[:top_n]
+    return [str(feature_names[i]) for i in top_idx if vec[i] > 0]
+
+
+@app.post("/api/auth/register")
+def register_user(payload: RegisterRequest):
+    """Create a real reader account in SQLite and initialize ML taste centroid."""
+    engine = get_engine()
+    try:
+        user = create_user_account(
+            username=payload.username,
+            display_name=payload.display_name,
+            email=payload.email,
+            password=payload.password,
+            db_path=DB_PATH,
+        )
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="Username or email already exists.")
+
+    uid = user["user_id"]
+    for bid in payload.onboarding_books[:5]:
+        upsert_user_rating(uid, int(bid), 5.0, db_path=DB_PATH)
+        engine["beh_engine"].log_event(uid, int(bid), "high_rating")
+    if payload.onboarding_books:
+        _sync_user_cbf_profile(uid, engine)
+
+    return {
+        "status": "registered",
+        "user": {
+            **user,
+            "account_type": "registered",
+            "ratings_count": len(payload.onboarding_books[:5]),
+            "top_taste_terms": _top_cbf_terms_for_user(uid, engine),
+        },
+    }
+
+
+@app.post("/api/auth/login")
+def login_user(payload: LoginRequest):
+    """Sign in via registered credentials or Goodbooks Reader ID."""
+    engine = get_engine()
+    if payload.reader_id is not None:
+        uid = int(payload.reader_id)
+        rated = get_user_rated_books(uid, db_path=DB_PATH)
+        if not rated and uid not in engine["cf_model"].user2idx:
+            raise HTTPException(status_code=404, detail=f"Reader ID #{uid} not found in dataset.")
+        return {
+            "status": "authenticated",
+            "user": {
+                "user_id": uid,
+                "username": f"reader_{uid}",
+                "display_name": f"Goodbooks Reader #{uid}",
+                "account_type": "dataset_reader",
+                "ratings_count": len(rated),
+                "top_taste_terms": _top_cbf_terms_for_user(uid, engine),
+            },
+        }
+
+    if not payload.identifier or not payload.password:
+        raise HTTPException(status_code=400, detail="Provide username/email and password, or a reader_id.")
+
+    user = authenticate_user(payload.identifier, payload.password, db_path=DB_PATH)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid username/email or password.")
+
+    uid = user["user_id"]
+    _sync_user_cbf_profile(uid, engine)
+    rated = get_user_rated_books(uid, db_path=DB_PATH)
+    return {
+        "status": "authenticated",
+        "user": {
+            **user,
+            "account_type": "registered",
+            "ratings_count": len(rated),
+            "top_taste_terms": _top_cbf_terms_for_user(uid, engine),
+        },
+    }
+
+
+@app.post("/api/ratings")
+def submit_user_rating(payload: RatingRequest):
+    """Save a live 1-5 star rating in SQLite and immediately adapt CBF + BEH ML profiles."""
+    engine = get_engine()
+    upsert_user_rating(payload.user_id, payload.book_id, payload.rating, db_path=DB_PATH)
+    event_type = "high_rating" if payload.rating >= 4.0 else "click"
+    event_id = engine["beh_engine"].log_event(payload.user_id, payload.book_id, event_type)
+    _sync_user_cbf_profile(payload.user_id, engine)
+    rated = get_user_rated_books(payload.user_id, db_path=DB_PATH)
+    return {
+        "status": "saved",
+        "user_id": payload.user_id,
+        "book_id": payload.book_id,
+        "rating": payload.rating,
+        "event_id": event_id,
+        "total_rated": len(rated),
+        "top_taste_terms": _top_cbf_terms_for_user(payload.user_id, engine),
+    }
+
+
 @app.get("/api/recommendations/user/{user_id}")
 def get_user_recommendations(
     user_id: int,
@@ -368,7 +513,8 @@ def get_user_recommendations(
     beta: Optional[float] = Query(None, ge=0.0, le=1.0),
     gamma: Optional[float] = Query(None, ge=0.0, le=1.0)
 ):
-    """Get personalized hybrid recommendations for a known or new user."""
+    """Get personalized hybrid recommendations for a known or new user with live ML trace."""
+    t0 = time.perf_counter()
     engine = get_engine()
     hybrid = engine["hybrid"]
 
@@ -381,10 +527,24 @@ def get_user_recommendations(
     if a is not None and b is not None and g is not None:
         weights = {"alpha": float(a), "beta": float(b), "gamma": float(g)}
 
+    _sync_user_cbf_profile(user_id, engine)
     recs_df = hybrid.recommend(user_id=user_id, k=k_num, weights=weights, exclude_rated=True)
+    latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    cf_active = user_id in engine["cf_model"].user2idx
+    cbf_active = user_id in engine["cbf_model"].user_profiles
     return {
         "user_id": user_id,
         "k": k_num,
+        "algorithm_trace": {
+            "cf_active": cf_active,
+            "cf_algorithm": "Truncated SVD (50 latent factors)" if cf_active else "Inactive (New User -> alpha=0)",
+            "cbf_active": cbf_active,
+            "cbf_algorithm": "TF-IDF Cosine Centroid (6,960 vocab)" if cbf_active else "Global Mean Fallback",
+            "beh_algorithm": "Exponential Time Decay (t1/2=30d) + 14d Momentum",
+            "latency_ms": latency_ms,
+            "top_taste_terms": _top_cbf_terms_for_user(user_id, engine),
+        },
         "recommendations": _enrich_recommendations(recs_df, engine["meta_lookup"])
     }
 
